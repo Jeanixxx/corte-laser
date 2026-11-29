@@ -1,0 +1,176 @@
+"""Prueba la app de punta a punta en un navegador y mide los SVG de corte que genera."""
+import functools, http.server, json, pathlib, sys, tempfile, threading
+import xml.etree.ElementTree as ET
+from playwright.sync_api import sync_playwright
+from shapely.geometry import Polygon
+
+APP = pathlib.Path(__file__).resolve().parent.parent / 'app'
+MIN_PARED, MIN_SEPARACION, MIN_NOMBRE, MIN_HUECO = 2.3, 4.0, 2.4, 2.0
+
+
+def revisa(ok, mensaje):
+    if not ok:
+        sys.exit('FALLA: ' + mensaje)
+
+
+def anillos(d):
+    return [[tuple(map(float, c.split(','))) for c in s.rstrip('Z').split('L')] for s in d.split('M') if s]
+
+
+def mide_svg(texto, piezas_esperadas):
+    raiz = ET.fromstring(texto.encode())
+    revisa((raiz.get('width'), raiz.get('height'), raiz.get('viewBox')) == ('300mm', '300mm', '0 0 300 300'), 'tamaño del SVG')
+    rutas = list(raiz)
+    revisa(all(r.tag.endswith('path') and not r.get('transform') for r in rutas), 'el SVG de corte solo debe tener trazos sin transformaciones')
+    cortes = [Polygon(anillos(r.get('d'))[0]) for r in rutas if r.get('stroke') == '#FF0000']
+    nombres = [anillos(r.get('d')) for r in rutas if r.get('fill') == '#000000']
+    revisa(len(cortes) + len(nombres) == len(rutas), 'color no esperado en el SVG')
+    revisa(all(c.is_valid for c in cortes), 'contorno de corte inválido')
+    exteriores = [c for c in cortes if not any(o is not c and o.contains(c) for o in cortes)]
+    revisa(len(exteriores) == len(nombres) == piezas_esperadas, f'piezas {len(exteriores)}, nombres {len(nombres)}, esperadas {piezas_esperadas}')
+    materiales = []
+    for e in exteriores:
+        huecos = [c for c in cortes if c is not e and e.contains(c)]
+        for i, h in enumerate(huecos):
+            pared = min([h.exterior.distance(e.exterior)] + [h.distance(k) for k in huecos[i + 1:]])
+            revisa(pared >= MIN_PARED, f'pared de {pared:.2f} mm')
+            revisa(not h.buffer(-MIN_HUECO / 2 + .02).is_empty, 'hueco menor de 2 mm')
+        materiales.append(Polygon(e.exterior.coords, [h.exterior.coords for h in huecos]))
+        x0, y0, x1, y1 = e.bounds
+        revisa(x0 >= 4.99 and y0 >= 4.99 and x1 <= 295.01 and y1 <= 295.01, 'pieza fuera del área')
+    for i, a in enumerate(exteriores):
+        for b in exteriores[i + 1:]:
+            revisa(a.distance(b) >= MIN_SEPARACION, f'piezas a {a.distance(b):.2f} mm')
+    for contornos in nombres:
+        letras = Polygon()
+        for r in contornos:  # regla par-impar, la misma del SVG
+            letras = letras.symmetric_difference(Polygon(r).buffer(0))
+        base = [m for m in materiales if m.buffer(.01).contains(letras)]
+        revisa(base and letras.distance(base[0].boundary) >= MIN_NOMBRE, 'nombre fuera del material o muy cerca de un corte')
+
+
+def main():
+    class Silencioso(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+    servidor = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Silencioso, directory=str(APP)))
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    base = f'http://127.0.0.1:{servidor.server_port}/'
+    with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
+        navegador = p.chromium.launch()
+        contexto = navegador.new_context(viewport={'width': 1100, 'height': 900}, accept_downloads=True)
+        pg = contexto.new_page()
+        errores, externas = [], []
+        pg.on('pageerror', lambda e: errores.append(str(e)))
+        pg.on('console', lambda m: m.type == 'error' and errores.append(m.text))
+        pg.on('request', lambda r: None if r.url.startswith((base, 'blob:', 'data:')) else externas.append(r.url))
+        pg.goto(base)
+
+        def agrega(diseno, nombre, letra='fredoka'):
+            pg.click(f'[data-a=design][data-v={diseno}]')
+            pg.select_option('#ft', letra)
+            pg.fill('#nm', nombre)
+            revisa(pg.is_disabled('#add'), 'debe pedir confirmación del nombre')
+            pg.check('#okk')
+            if pg.is_disabled('#add'):
+                return pg.inner_text('#prev')
+            pg.click('#add')
+
+        def pedido(cliente, piezas):
+            pg.fill('#cl', cliente)
+            for pieza in piezas:
+                revisa(not agrega(*pieza), f'no dejó agregar {pieza}')
+            pg.click('[data-a=confirm]')
+
+        def descarga(selector):
+            with pg.expect_download() as d:
+                pg.click(selector)
+            ruta = pathlib.Path(tmp) / d.value.suggested_filename
+            d.value.save_as(ruta)
+            return ruta
+
+        def pestana(nombre):
+            pg.click(f'[data-a=tab][data-v={nombre}]')
+
+        pedido('Ana', [('D15', 'Darien'), ('D16', 'Jean', 'pacifico')])
+        pedido('Luis', [('D01', 'Sofía', 'lobster'), ('D19', 'Mateo')])
+        pedido('María José', [('D23', 'Ángel'), ('D11', 'María José', 'pacifico')])
+        pedido('Pedro', [('D04', 'Peña')])
+        revisa('muy pequeño' in (agrega('D23', 'Maximiliano', 'pacifico') or ''), 'nombre largo sin bloqueo')
+        revisa('no están disponibles' in (agrega('D15', 'Ana❤') or ''), 'carácter no disponible sin bloqueo')
+
+        pestana('placas')
+        pg.click('[data-a=mkplate]')
+        svg = descarga('[data-a=svg]')
+        revisa(svg.name == 'PLACA-001_T-001_T-002_T-003_CORTE.svg', svg.name)
+        mide_svg(svg.read_text(encoding='utf-8'), 6)
+        ET.parse(descarga('[data-a=mapdl]'))
+
+        # repetir una pieza y meterla a otra placa antes de cerrar la primera
+        pg.click('[data-a=start]')
+        pg.click('[data-a=done]')
+        pg.click('[data-a=rep][data-v="T-001-1|rota"]')
+        pg.click('[data-a=mkplate]')
+        revisa('Va a repetirse' in pg.inner_text('#view'), 'la pieza repetida aparece como aprobada')
+        while pg.locator('[data-a=ok]').count():
+            pg.locator('[data-a=ok]').first.click()
+        pg.reload()
+        pestana('turnos')
+        publico = pg.inner_text('#view')
+        revisa('T-002' in publico and 'Ana' not in publico and 'Luis' not in publico, 'pantalla pública de turnos')
+        pestana('cola')
+        respaldo = descarga('[data-a=backup]')
+        estados = {o['folio']: [i['st'] for i in o['items']] for o in json.loads(respaldo.read_text(encoding='utf-8'))['orders']}
+        revisa(estados == {'T-001': ['prep', 'ok'], 'T-002': ['ok', 'ok'], 'T-003': ['ok', 'ok'], 'T-004': ['prep']}, str(estados))
+
+        # modo sin internet
+        pg.evaluate('() => navigator.serviceWorker.ready.then(() => true)')
+        pg.wait_for_function('() => !!navigator.serviceWorker.controller')
+        contexto.set_offline(True)
+        pg.reload()
+        pestana('cola')
+        revisa('María José' in pg.inner_text('#view'), 'sin internet no abre o pierde pedidos')
+
+        # restaurar respaldo
+        pg.evaluate('() => { S = blank(); save(); }')
+        pg.reload()
+        pestana('cola')
+        pg.set_input_files('#restore', str(respaldo))
+        pg.wait_for_function("() => document.getElementById('view').innerText.includes('María José')")
+
+        # pantalla de celular
+        pg.set_viewport_size({'width': 390, 'height': 800})
+        for nombre in ('pedido', 'placas', 'cola', 'turnos'):
+            pestana(nombre)
+            ancho = pg.evaluate('document.documentElement.scrollWidth')
+            revisa(ancho <= 390, f'{nombre} se desborda en celular: {ancho}px')
+
+        # los 24 diseños, en placas llenas
+        placas = pg.evaluate('''() => {
+          const salida = []; let ids = DATA.designs.map(d => d.id), k = 0;
+          while (ids.length) {
+            S = blank(); pc.key = '';
+            const items = ids.slice(0, 8).map(design => ({design, name: 'Leo', font: 'fredoka', uid: 'u' + (k++), st: 'pend'}));
+            S.orders = [{n: 1, folio: 'T-001', client: 'x', items}];
+            const r = pack(items.map(it => ({o: S.orders[0], it})));
+            if (!r.placed.length) throw new Error('no cabe ' + ids[0]);
+            salida.push([prodSVG({w: 300, h: 300, placed: r.placed}), r.placed.length]);
+            const puestos = new Set(r.placed.map(p => items.find(i => i.uid === p.uid).design));
+            ids = ids.filter(d => !puestos.has(d));
+          }
+          return salida;
+        }''')
+        for texto, n in placas:
+            mide_svg(texto, n)
+        revisa(sum(n for _, n in placas) == 24, 'no se probaron los 24 diseños')
+
+        revisa(not errores, f'errores en la página: {errores}')
+        revisa(not externas, f'la app pidió recursos externos: {externas}')
+        navegador.close()
+    servidor.shutdown()
+    print(f'Todo bien: flujo completo, modo sin internet, celular y {len(placas)} placas con los 24 diseños.')
+
+
+if __name__ == '__main__':
+    main()
