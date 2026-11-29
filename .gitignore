@@ -1,0 +1,5 @@
+# Datos de clientes y archivos de trabajo: no se suben
+laserqueue-respaldo*.json
+PLACA-*.svg
+__pycache__/
+tests/salida/
