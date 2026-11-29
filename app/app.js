@@ -1,9 +1,10 @@
 'use strict';
 const D=Object.fromEntries(DATA.designs.map(d=>[d.id,d]));
-const FONTS={fredoka:'Gordita (recomendada)',pacifico:'Cursiva redonda',lobster:'Cursiva clásica'};
+const FONTS={fredoka:'Gordita',pacifico:'Redonda',lobster:'Clásica'};
 const MINX=5, KEY='laserqueue-v1', COL=['#b51f2a','#1f5f9f','#1d7a4c','#8a4a9e','#a86a08','#3d4a55'];
 const blank=()=>({next:1,plateNext:1,orders:[],plates:[],cfg:{w:300,h:300,margin:5,gap:4}});
-let S=blank(),storageOK=true,tab='pedido',draft={items:[],design:'D01',font:'fredoka',name:'',client:'',ok:false},msg='',sel=null,confirmKey='';
+const newDraft=(font='fredoka')=>({items:[],design:'D01',font,name:'',client:'',ok:false});
+let S=blank(),storageOK=true,tab='pedido',draft=newDraft(),sel=null,cat='Todos',filter='listos',query='';
 function load(){try{const t=localStorage.getItem(KEY);if(t)S=JSON.parse(t)}catch(e){storageOK=false}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){storageOK=false}}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,8 +31,8 @@ function thumb(id,mp,color='#b51f2a'){const d=D[id],[a,b,c,e]=d.b;return `<svg v
 const items=()=>S.orders.flatMap(o=>o.items.map(it=>({o,it})));
 function ostate(o){if(o.cancelled)return'Cancelado';const s=o.items.map(i=>i.st);if(s.every(x=>x==='delivered'))return'Entregado';if(s.every(x=>x==='ok'||x==='delivered'))return'Listo';
  if(s.some(x=>x==='cut'))return'En corte';if(s.some(x=>x!=='pend'))return'Preparando';return'Pendiente'}
-const SCOL={Pendiente:'#6f655c',Preparando:'#2d5f93','En corte':'#8f5a06',Listo:'#1d6b47',Entregado:'#33513f',Cancelado:'#777'};
-const pill=s=>`<span class="pill" style="background:${SCOL[s]}">${s}</span>`;
+const TONE={Pendiente:'neutro',Preparando:'info','En corte':'aviso',Listo:'bien',Entregado:'neutro',Cancelado:'neutro'};
+const pill=s=>`<span class="pill ${TONE[s]}">${s}</span>`;
 const find=uid=>items().find(x=>x.it.uid===uid);
 const itemLabel=x=>`${x.o.folio} · ${esc(x.o.client)} · ${x.it.design} ${D[x.it.design].name} · “${esc(x.it.name)}”`;
 /* ---------- acomodo ---------- */
@@ -66,71 +67,168 @@ function prodSVG(pl){const G=pl.placed.map(geomOf);let s='<?xml version="1.0" en
  for(const g of G){for(const r of[...g.rings.slice(1),g.rings[0]])s+=`<path fill="none" stroke="#FF0000" stroke-width="0.1" d="${ringD(r)}"/>\n`}
  return s+'</svg>\n'}
 function plateColors(pl){const f=[...new Set(pl.placed.map(p=>find(p.uid).o.folio))];return Object.fromEntries(f.map((x,i)=>[x,COL[i%COL.length]]))}
-function mapSVG(pl){const C=plateColors(pl);let s=svgHead(size(pl))+`<rect width="${size(pl).w}" height="${size(pl).h}" fill="#fff" stroke="#000" stroke-width="1"/>`;
+function mapSVG(pl,simple){const C=plateColors(pl);let s=svgHead(size(pl))+`<rect width="${size(pl).w}" height="${size(pl).h}" fill="#fff" stroke="${simple?'none':'#000'}" stroke-width="1"/>`;
  for(const p of pl.placed){const x=find(p.uid),g=geomOf(p),c=C[x.o.folio],cx=p.x+p.w/2,cy=p.y+p.h/2;
   s+=`<path d="${g.rings.map(ringD).join('')}" fill="${c}" fill-opacity=".38" stroke="${c}" stroke-width="1" fill-rule="evenodd"/><path d="${mpD(g.text)}" fill="#222" fill-opacity=".35"/>`;
+  if(simple){s+=`<circle cx="${cx}" cy="${cy}" r="15" fill="#fff" stroke="${c}" stroke-width="3"/><text x="${cx}" y="${cy+6}" font-family="Arial" font-size="17" font-weight="bold" text-anchor="middle" fill="#111">${p.pos}</text>`;continue}
   s+=`<rect x="${cx-34}" y="${cy-18}" width="68" height="36" rx="5" fill="#fff" stroke="${c}" stroke-width="2.5"/><g font-family="Arial" text-anchor="middle" fill="#000"><text x="${cx}" y="${cy-4}" font-size="14" font-weight="bold">${p.pos}) ${x.o.folio}</text><text x="${cx}" y="${cy+7}" font-size="8">${esc(x.o.client.slice(0,16))}</text><text x="${cx}" y="${cy+15}" font-size="7">${x.it.design} · ${esc(x.it.name.slice(0,14))}</text></g>`}
  return s+'</svg>'}
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 const plateFile=pl=>`PLACA-${String(pl.n).padStart(3,'0')}_${Object.keys(plateColors(pl)).join('_')}`;
-/* ---------- vistas ---------- */
-function vPedido(){return `<div class="two"><div class="card"><h2>1. Datos del cliente</h2><label for="cl">Nombre del cliente (quien recoge)</label><input type="text" id="cl" maxlength="30" value="${esc(draft.client)}" autocomplete="off">
-<label>2. Diseño</label><div class="cat" id="cat">${DATA.designs.map(d=>`<button data-a="design" data-v="${d.id}" aria-pressed="${draft.design===d.id}">${thumb(d.id)}${d.id}<br>${d.name}</button>`).join('')}</div></div>
-<div class="card"><h2>3. Personaliza</h2><label for="nm">Nombre que va grabado</label><input type="text" id="nm" maxlength="24" value="${esc(draft.name)}" autocomplete="off">
-<label for="ft">Letra</label><select id="ft">${Object.entries(FONTS).map(([k,v])=>`<option value="${k}" ${draft.font===k?'selected':''}>${v}</option>`).join('')}</select>
-<div id="prev" style="text-align:center"></div><label><input type="checkbox" id="okk" ${draft.ok?'checked':''}>El cliente revisó que el nombre está bien escrito</label>
-<button class="pri" id="add" data-a="add">Agregar pieza al pedido</button></div></div>
-<div class="card"><h2>Pedido del cliente</h2>${draft.items.length?`<table>${draft.items.map((it,i)=>`<tr><td style="width:70px">${thumb(it.design,textGeom(it.name,it.font,it.design).mp).replace('<svg','<svg width="60" height="70"')}</td><td>${it.design} ${D[it.design].name}<br><b>${esc(it.name)}</b> <span class="muted">${FONTS[it.font]}</span></td><td><button data-a="rm" data-v="${i}">Quitar</button></td></tr>`).join('')}</table>`:'<p class="muted">Aún no hay piezas. Un pedido puede llevar varias.</p>'}
-<p>Piezas por cortar antes de este pedido: <b>${items().filter(x=>!x.o.cancelled&&['pend','prep','cut'].includes(x.it.st)).length}</b></p>
-<button class="pri" data-a="confirm" ${draft.items.length?'':'disabled'}>Confirmar pedido y dar turno</button> <span role="status"><b>${msg}</b></span></div>`}
-function preview(){const el=$('prev');if(!el)return;const t=draft.name.trim()?textGeom(draft.name.trim(),draft.font,draft.design):{error:'Escribe el nombre para ver la vista previa.'};
- el.innerHTML=thumb(draft.design,t.mp).replace('<svg','<svg style="width:100%;height:300px"')+(t.error?`<div class="warn">${esc(t.error)}</div>`:`<div class="muted">Letra minúscula: ${t.xh.toFixed(1)} mm${t.lines>1?' · en dos líneas':''}</div>`);
- $('add').disabled=!!t.error||!draft.ok}
-function vCola(){const L=S.orders.slice().reverse();return `<div class="card"><h2>Pedidos de todos los clientes</h2>${L.length?'':'<p class="muted">Sin pedidos todavía.</p>'}${L.map(o=>{const s=ostate(o);return `<div class="card" style="border:1px solid #ddd3c2"><div class="row"><b style="font-size:22px">${o.folio}</b> <b>${esc(o.client)}</b> ${pill(s)}</div><table>${o.items.map(it=>`<tr><td>${it.design} ${D[it.design].name} · “${esc(it.name)}”${it.repeat?` <b>· Repetición: ${esc(it.repeat)}</b>`:''}</td><td class="muted">${{pend:'Pendiente',prep:'En placa '+it.plate,cut:'Placa '+it.plate+' (corte o revisión)',ok:'Aprobada',delivered:'Entregada'}[it.st]}</td></tr>`).join('')}</table>
-<div class="row">${s==='Listo'?`<button class="pri" data-a="deliver" data-v="${o.folio}">${confirmKey==='d'+o.folio?'Sí, folio y nombre coinciden':'Entregar'}</button>`:''}${s==='Pendiente'?`<button data-a="cancel" data-v="${o.folio}">${confirmKey==='c'+o.folio?'Toca otra vez para cancelar':'Cancelar pedido'}</button>`:''}</div></div>`}).join('')}</div>
-<div class="card"><h2>Respaldo</h2><div class="row"><button data-a="backup">Descargar respaldo</button><label>Restaurar: <input type="file" id="restore" accept=".json"></label><button data-a="reset">${confirmKey==='reset'?'Toca otra vez: se borra todo':'Empezar de cero'}</button></div></div>`}
-const pending=()=>items().filter(x=>!x.o.cancelled&&x.it.st==='pend').sort((a,b)=>(b.it.repeat?1:0)-(a.it.repeat?1:0)||a.o.n-b.o.n);
-function selection(){const P=pending(),folios=[...new Set(P.map(x=>x.o.folio))];if(sel===null)return folios.slice(0,3);return sel.filter(f=>folios.includes(f))}
-function mapBlock(pl){const C=plateColors(pl);return `<div id="map">${mapSVG(pl)}</div><table><tr><th>Posición</th><th>De quién es</th>${pl.state==='revision'?'<th>Revisión</th>':''}</tr>${pl.placed.map(p=>{const x=find(p.uid);return `<tr><td><span class="sw" style="background:${C[x.o.folio]}"></span><b>${p.pos}</b></td><td>${itemLabel(x)}</td>${pl.state==='revision'?`<td>${x.it.st==='cut'&&x.it.plate===pl.n?`<button class="pri" data-a="ok" data-v="${p.uid}">Aprobar</button> <button data-a="rep" data-v="${p.uid}|rota">Repetir: rota</button> <button data-a="rep" data-v="${p.uid}|error">Repetir: error</button>`:(p.redo?'Va a repetirse':'Aprobada')}</td>`:''}</tr>`}).join('')}</table>`}
-function vPlacas(){const P=pending(),folios=[...new Set(P.map(x=>x.o.folio))],chosen=selection(),list=P.filter(x=>chosen.includes(x.o.folio)),R=pack(list),open=S.plates.filter(p=>p.state!=='cerrada'),cutting=S.plates.some(p=>p.state==='cortando');
-let h=`<div class="card"><h2>Armar placa nueva</h2><p class="muted">Elige hasta 3 clientes. Van primero las repeticiones y luego los turnos más antiguos.</p><div class="row">${folios.map(f=>{const o=S.orders.find(o=>o.folio===f);return `<label><input type="checkbox" data-sel="${f}" ${chosen.includes(f)?'checked':''} ${!chosen.includes(f)&&chosen.length>=3?'disabled':''}>${f} ${esc(o.client)} (${P.filter(x=>x.o.folio===f).length})</label>`}).join('')||'<span class="muted">No hay piezas pendientes.</span>'}</div>
-<details><summary>Área de la máquina y separación (mm)</summary><div class="row">${[['w','Ancho'],['h','Alto'],['margin','Margen'],['gap','Separación']].map(([k,l])=>`<label>${l} <input type="number" data-cfg="${k}" value="${S.cfg[k]}" style="width:100px"></label>`).join('')}</div></details>`;
-if(R.placed.length){h+=mapBlock({placed:R.placed,state:'vista'});if(R.left.length)h+=`<div class="warn">No caben en esta placa y quedan pendientes:<br>${R.left.map(itemLabel).join('<br>')}</div>`;h+=`<p><button class="pri" data-a="mkplate">Crear placa con ${R.placed.length} pieza(s)</button></p>`}
-h+='</div>';
-for(const pl of open){h+=`<div class="card"><h2>Placa ${pl.n} · ${{armada:'Lista para revisar en LightBurn',cortando:'En corte',revision:'Revisión de calidad'}[pl.state]}</h2>${mapBlock(pl)}<div class="row" style="margin-top:8px"><button class="pri" data-a="svg" data-v="${pl.n}">Descargar SVG de corte</button><button data-a="mapdl" data-v="${pl.n}">Descargar mapa de dueños</button>
-${pl.state==='armada'?`<button data-a="start" data-v="${pl.n}" ${cutting?'disabled':''}>Ya revisé en LightBurn: empezar corte</button><button data-a="undo" data-v="${pl.n}">Deshacer placa</button>`:''}${pl.state==='cortando'?`<button class="pri" data-a="done" data-v="${pl.n}">Terminó el corte: revisar piezas</button>`:''}</div>
-<div class="warn">El mapa es solo para ti: no lo importes para cortar. Antes de mover las piezas, pásalas a la bandeja con su turno. El láser nunca se queda sin vigilancia.</div></div>`}
-return h}
-function vTurnos(){const g=s=>S.orders.filter(o=>s.includes(ostate(o))).map(o=>`<span class="big">${o.folio}</span>`).join('')||'<span class="muted">—</span>';
-return `<div class="card" style="background:#26211f;color:#fff"><h2 style="color:#8fe0b3;font-size:30px">Listo para recoger</h2><div>${g(['Listo'])}</div><h2 style="color:#f0c56b;font-size:30px;margin-top:20px">En preparación</h2><div>${g(['Preparando','En corte'])}</div><h2 style="font-size:24px;margin-top:20px">En espera</h2><div>${g(['Pendiente'])}</div></div>`}
-function render(){$('nav').innerHTML=[['pedido','Pedido del cliente'],['placas','Placas de corte'],['cola','Pedidos'],['turnos','Turnos (público)']].map(([k,l])=>`<button data-a="tab" data-v="${k}" aria-pressed="${tab===k}">${l}</button>`).join('');
- const sc=$('cat')?$('cat').scrollTop:0;$('view').innerHTML={pedido:vPedido,placas:vPlacas,cola:vCola,turnos:vTurnos}[tab]();if($('cat'))$('cat').scrollTop=sc;preview();
- $('storewarn').innerHTML=storageOK?'':'<div class="warn"><b>Este navegador no está guardando los pedidos.</b> Descarga un respaldo y anota los turnos en papel.</div>'}
+/* ---------- utilidades de interfaz ---------- */
+const CATS={Todos:()=>true,Personajes:o=>o[0]==='P',Familia:o=>/^(D|N|AB)/.test(o),Caladas:o=>o[0]==='F',Esferas:o=>o[0]==='E',Arbolitos:o=>/^A\d/.test(o),'Copos y estrellas':o=>/^[CS]/.test(o)};
+const plural=(n,una,varias)=>`${n} ${n===1?una:varias}`;
+const orderOf=f=>S.orders.find(o=>o.folio===f);
 const plate=n=>S.plates.find(p=>p.n==n);
+const pending=()=>items().filter(x=>!x.o.cancelled&&x.it.st==='pend').sort((a,b)=>(b.it.repeat?1:0)-(a.it.repeat?1:0)||a.o.n-b.o.n);
+const toCut=()=>items().filter(x=>!x.o.cancelled&&['pend','prep','cut'].includes(x.it.st)).length;
+const mini=(it,cls='mini')=>`<span class="${cls}">${thumb(it.design,textGeom(it.name,it.font,it.design).mp)}</span>`;
+let toastTimer=0;
+function toast(text){const el=$('toast');el.textContent=text;el.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),2800)}
+function ask({title,body='',action,value='',label,danger=false,extra='',cancel='Volver'}){const d=$('dlg');
+ d.innerHTML=`<h2 id="dlgtitle">${title}</h2>${body}<div class="actions">${cancel?`<button class="ghost" data-a="close">${cancel}</button>`:''}${extra}${action?`<button class="${danger?'danger':'primary'}" data-a="${action}" data-v="${value}" id="dlgok">${label}</button>`:''}</div>`;
+ if(!d.open)d.showModal()}
+const closeDlg=()=>{if($('dlg').open)$('dlg').close()};
+const empty=(title,text,button='')=>`<div class="empty"><h2>${title}</h2><p>${text}</p>${button}</div>`;
+
+/* ---------- nuevo pedido ---------- */
+function vPedido(){const list=DATA.designs.filter(d=>CATS[cat](d.old));
+return `<div class="order">
+<section class="catalog" aria-label="Diseños">
+ <div class="chips" role="group" aria-label="Categoría">${Object.keys(CATS).map(c=>`<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${cat===c}">${c}</button>`).join('')}</div>
+ <div class="grid" id="cat">${list.map(d=>`<button class="tile" data-a="design" data-v="${d.id}" aria-pressed="${draft.design===d.id}" title="${d.id} ${d.name}">${thumb(d.id)}<span><b>${d.id}</b> ${d.name}</span></button>`).join('')}</div>
+</section>
+<aside class="ticket">
+ <section class="panel">
+  <div id="prev"></div>
+  <label class="field" for="nm">Nombre grabado</label>
+  <input type="text" id="nm" class="big-input" maxlength="24" value="${esc(draft.name)}" autocomplete="off" autocapitalize="words" placeholder="Ej. Darien">
+  <div class="segment" role="group" aria-label="Letra">${Object.entries(FONTS).map(([k,v])=>`<button data-a="font" data-v="${k}" aria-pressed="${draft.font===k}">${v}</button>`).join('')}</div>
+  <label class="check"><input type="checkbox" id="okk" ${draft.ok?'checked':''}><span>El cliente revisó que el nombre está bien escrito</span></label>
+  <button class="secondary wide" id="add" data-a="add">Agregar al pedido</button>
+ </section>
+ <section class="panel" id="cart">
+  <h2>Pedido ${draft.items.length?`<span class="count">${draft.items.length}</span>`:''}</h2>
+  ${draft.items.length?`<ul class="lines">${draft.items.map((it,i)=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name} · ${FONTS[it.font]}</small></span><button class="icon" data-a="rm" data-v="${i}" aria-label="Quitar ${esc(it.name)}">✕</button></li>`).join('')}</ul>`:'<p class="muted">Agrega una o varias piezas.</p>'}
+  <label class="field" for="cl">¿Quién recoge?</label>
+  <input type="text" id="cl" maxlength="30" value="${esc(draft.client)}" autocomplete="off" autocapitalize="words" placeholder="Nombre del cliente">
+  <button class="primary wide" id="confirm" data-a="confirm">Dar turno</button>
+  <p class="hint" id="why" role="status"></p>
+ </section>
+</aside></div>`}
+function preview(){const el=$('prev');if(!el)return;const name=draft.name.trim().replace(/\s+/g,' '),t=name?textGeom(name,draft.font,draft.design):{};
+ el.innerHTML=`<div class="stage">${thumb(draft.design,t.mp)}</div><p class="stage-name"><b>${draft.design}</b> ${D[draft.design].name}${t.lines>1?' · nombre en dos líneas':''}</p>${t.error?`<p class="alert" role="alert">${esc(t.error)}</p>`:''}`;
+ $('add').disabled=!name||!!t.error||!draft.ok;ready()}
+function ready(){const why=!draft.items.length?'Primero agrega al menos una pieza.':draft.name.trim()?'Hay un nombre sin agregar. Agrégalo o bórralo.':!draft.client.trim()?'Escribe quién recoge.':'';
+ $('confirm').disabled=!!why;const ahead=toCut();$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido.`:'No hay piezas antes en la fila.')}
+function createOrder(){const client=draft.client.trim(),ahead=toCut(),n=S.next++,folio='T-'+String(n).padStart(3,'0');
+ S.orders.push({n,folio,client,items:draft.items.map((it,i)=>({...it,uid:folio+'-'+(i+1),st:'pend'}))});const count=draft.items.length;draft=newDraft(draft.font);
+ ask({title:'Turno asignado',body:`<p class="folio-hero">${folio}</p><p class="center"><b>${esc(client)}</b> · ${plural(count,'pieza','piezas')}<br><span class="muted">${ahead?`${plural(ahead,'pieza','piezas')} antes en la fila`:'Es el siguiente en la fila'}</span></p>`,action:'close',label:'Siguiente cliente',cancel:''})}
+
+/* ---------- cortar ---------- */
+function selection(){const folios=[...new Set(pending().map(x=>x.o.folio))];if(sel===null)return folios.slice(0,3);return sel.filter(f=>folios.includes(f))}
+function owners(pl){const C=plateColors(pl),review=pl.state==='revision';
+ return `<div class="owners">${Object.keys(C).map(f=>`<section style="--owner:${C[f]}"><h3><span class="folio">${f}</span> ${esc(orderOf(f).client)}</h3><ul>${pl.placed.filter(p=>find(p.uid).o.folio===f).map(p=>{const{it}=find(p.uid),waiting=it.st==='cut'&&it.plate===pl.n;
+  return `<li><span class="pos">${p.pos}</span><span class="what"><b>${esc(it.name)}</b><small>${it.design} ${D[it.design].name}${it.repeat&&!review?' · repetición':''}</small></span>${review?(waiting?`<span class="verdict"><button class="secondary" data-a="askrep" data-v="${p.uid}">Repetir</button><button class="primary" data-a="ok" data-v="${p.uid}">Aprobar</button></span>`:`<span class="pill ${p.redo?'aviso':'bien'}">${p.redo?'Va a repetirse':'Aprobada'}</span>`):''}</li>`}).join('')}</ul></section>`).join('')}</div>`}
+function plateCard(pl){const step={armada:0,cortando:1,revision:2}[pl.state],cutting=S.plates.some(p=>p.state==='cortando');
+ const act={
+  armada:`<p class="muted">${pl.dl?'Ábrelo en LightBurn y revisa medidas y capas antes de cortar.':'Descarga el archivo y ábrelo en LightBurn.'}</p>
+   <button class="${pl.dl?'secondary':'primary'} wide" data-a="svg" data-v="${pl.n}">${pl.dl?'Descargar otra vez':'Descargar SVG de corte'}</button>
+   <button class="${pl.dl?'primary':'secondary'} wide" data-a="askstart" data-v="${pl.n}" ${cutting?'disabled':''}>Empezar corte</button>${cutting?'<p class="hint">Termina primero la placa que está en el láser.</p>':''}`,
+  cortando:`<p class="alert">El láser nunca se queda sin vigilancia.</p><button class="primary wide" data-a="done" data-v="${pl.n}">Terminó el corte</button>`,
+  revision:`<p class="muted">Revisa cada pieza. Colócala en la bandeja de su turno.</p><button class="secondary wide" data-a="askall" data-v="${pl.n}">Aprobar todas las que faltan</button>`}[pl.state];
+ return `<article class="panel plate" data-state="${pl.state}"><header><h2>Placa ${pl.n}</h2><ol class="steps">${['Preparar','Cortar','Revisar'].map((s,i)=>`<li class="${i<step?'done':i===step?'now':''}" ${i===step?'aria-current="step"':''}>${s}</li>`).join('')}</ol></header>
+ <div class="plate-body"><div class="map">${mapSVG(pl,true)}</div><div class="side">${act}${owners(pl)}
+ <div class="minor"><button class="link" data-a="mapdl" data-v="${pl.n}">Descargar mapa de dueños</button>${pl.state==='armada'?`<button class="link" data-a="undo" data-v="${pl.n}">Deshacer placa</button>`:''}</div></div></div></article>`}
+function builder(){const P=pending(),folios=[...new Set(P.map(x=>x.o.folio))],chosen=selection(),R=pack(P.filter(x=>chosen.includes(x.o.folio))),preview_={placed:R.placed,state:'vista'};
+ return `<article class="panel plate"><header><h2>Siguiente placa</h2><p class="muted">Hasta 3 clientes. Primero repeticiones y turnos más antiguos.</p></header>
+ <div class="chips">${folios.map(f=>{const on=chosen.includes(f);return `<button class="chip client" data-a="pick" data-v="${f}" aria-pressed="${on}" ${!on&&chosen.length>=3?'disabled':''}><b>${f}</b> ${esc(orderOf(f).client)} <span class="count">${P.filter(x=>x.o.folio===f).length}</span></button>`}).join('')}</div>
+ ${R.placed.length?`<div class="plate-body"><div class="map">${mapSVG(preview_,true)}</div><div class="side"><button class="primary wide" data-a="mkplate">Crear placa con ${plural(R.placed.length,'pieza','piezas')}</button>${R.left.length?`<p class="alert">${plural(R.left.length,'pieza no cabe','piezas no caben')} y ${R.left.length===1?'queda':'quedan'} para la siguiente: ${R.left.map(x=>`${x.o.folio} ${esc(x.it.name)}`).join(', ')}.</p>`:''}${owners(preview_)}</div></div>`:'<p class="muted">Elige al menos un cliente.</p>'}</article>`}
+function vPlacas(){const rank={revision:0,cortando:1,armada:2},open=S.plates.filter(p=>p.state!=='cerrada').sort((a,b)=>rank[a.state]-rank[b.state]||a.n-b.n),has=pending().length;
+ if(!open.length&&!has)return empty('Nada por cortar','Los pedidos nuevos aparecerán aquí.','<button class="primary" data-a="tab" data-v="pedido">Tomar un pedido</button>');
+ return open.map(plateCard).join('')+(has?builder():'')}
+
+/* ---------- entregar ---------- */
+const FILTERS={listos:['Listos',s=>s==='Listo'],proceso:['En proceso',s=>['Pendiente','Preparando','En corte'].includes(s)],entregados:['Entregados',s=>s==='Entregado'],todos:['Todos',()=>true]};
+const fold=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+function orderList(){const q=fold(query.trim()),hit=o=>!q||fold([o.folio,o.client,...o.items.map(i=>i.name)].join(' ')).includes(q);
+ /* al buscar se revisan todos los pedidos, sin importar el filtro */
+ const L=S.orders.filter(o=>hit(o)&&(q||FILTERS[filter][1](ostate(o))));if(filter!=='listos'||q)L.reverse();
+ if(!L.length)return empty(q?'Sin resultados':filter==='listos'?'Nada listo todavía':'Sin pedidos aquí',q?'Busca por turno, cliente o nombre grabado.':filter==='listos'?'Un pedido aparece aquí cuando apruebas todas sus piezas.':'Cambia de filtro para ver otros pedidos.');
+ return `<div class="cards">${L.map(o=>{const s=ostate(o),label={pend:'En espera',prep:'En placa',cut:'En el láser o en revisión',ok:'Aprobada',delivered:'Entregada'};
+  return `<article class="panel ordercard" data-state="${s}"><header><span class="folio">${o.folio}</span><span class="who">${esc(o.client)}</span>${pill(s)}</header><ul class="lines">${o.items.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${it.design} ${D[it.design].name}</small></span><small class="state">${o.cancelled?'':label[it.st]+(it.plate&&(it.st==='prep'||it.st==='cut')?' · placa '+it.plate:'')}${it.repeat?' · repetición: '+esc(it.repeat):''}</small></li>`).join('')}</ul>
+  ${s==='Listo'?`<button class="primary wide" data-a="askdeliver" data-v="${o.folio}">Entregar</button>`:''}${s==='Pendiente'?`<button class="link" data-a="askcancel" data-v="${o.folio}">Cancelar pedido</button>`:''}</article>`}).join('')}</div>`}
+function vCola(){return `<div class="toolbar"><input type="search" id="q" value="${esc(query)}" placeholder="Buscar turno, cliente o nombre" aria-label="Buscar pedido" autocomplete="off">
+ <div class="segment" role="group" aria-label="Filtro">${Object.entries(FILTERS).map(([k,[l,f]])=>`<button data-a="filter" data-v="${k}" aria-pressed="${filter===k}">${l} <span>${S.orders.filter(o=>f(ostate(o))).length}</span></button>`).join('')}</div></div><div id="olist">${orderList()}</div>`}
+
+/* ---------- turnos y ajustes ---------- */
+function vTurnos(){const g=s=>S.orders.filter(o=>s.includes(ostate(o))).map(o=>`<span>${o.folio}</span>`).join('')||'<i>—</i>';
+ return `<div class="board"><button data-a="tab" data-v="cola" class="exit">Salir</button><section class="ready"><h2>Listo para recoger</h2><div>${g(['Listo'])}</div></section><section><h2>En preparación</h2><div>${g(['Preparando','En corte'])}</div></section><section class="wait"><h2>En espera</h2><div>${g(['Pendiente'])}</div></section></div>`}
+const backupAge=()=>S.lastBackup?Math.round((Date.now()-S.lastBackup)/60000):null;
+function vAjustes(){const m=backupAge();return `<div class="settings">
+ <section class="panel"><h2>Respaldo</h2><p class="muted">Los pedidos se guardan solo en este navegador. ${m===null?'Aún no has descargado un respaldo.':m<1?'Respaldo descargado hace un momento.':`Último respaldo hace ${m<60?m+' min':Math.floor(m/60)+' h'}.`}</p><button class="primary" data-a="backup">Descargar respaldo</button>
+ <label class="field" for="restore">Restaurar un respaldo</label><input type="file" id="restore" accept=".json"></section>
+ <section class="panel"><h2>Área de la máquina (mm)</h2><div class="fields">${[['w','Ancho'],['h','Alto'],['margin','Margen'],['gap','Separación']].map(([k,l])=>`<label class="field">${l}<input type="number" inputmode="decimal" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div><p class="muted">Las placas ya creadas no cambian.</p></section>
+ <section class="panel"><h2>Empezar de cero</h2><p class="muted">Borra todos los pedidos y placas de este navegador.</p><button class="danger" data-a="askreset">Borrar todo</button></section></div>`}
+
+/* ---------- pintado ---------- */
+const TITLES={pedido:'Nuevo pedido',placas:'Cortar',cola:'Entregar',turnos:'Pantalla de turnos',ajustes:'Ajustes'};
+function renderNav(){const ready_=S.orders.filter(o=>ostate(o)==='Listo').length,n=toCut(),old=S.orders.length&&(backupAge()===null||backupAge()>30);
+ const b=(k,l,count)=>`<button data-a="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${l}${count?` <span class="count">${count}</span>`:''}</button>`;
+ $('nav').innerHTML=`<span class="brand">LaserQueue</span><div class="tabs">${b('pedido','Pedido')}${b('placas','Cortar',n)}${b('cola','Entregar',ready_)}</div><div class="tools">${b('turnos','Turnos')}<button data-a="tab" data-v="ajustes" ${tab==='ajustes'?'aria-current="page"':''}>Ajustes${old?'<span class="dot" title="Conviene descargar un respaldo"></span>':''}</button></div>`}
+function render(){const f=document.activeElement,key=f&&f.dataset&&f.dataset.a?`[data-a="${f.dataset.a}"]`+(f.dataset.v!==undefined?`[data-v="${CSS.escape(f.dataset.v)}"]`:''):null,sc=$('cat')?[$('cat').scrollTop,$('cat').scrollLeft]:null;
+ document.body.dataset.tab=tab;renderNav();
+ $('view').innerHTML=`<h1 class="sr">${TITLES[tab]}</h1>`+{pedido:vPedido,placas:vPlacas,cola:vCola,turnos:vTurnos,ajustes:vAjustes}[tab]();
+ if(sc&&$('cat')){$('cat').scrollTop=sc[0];$('cat').scrollLeft=sc[1]}preview();
+ if(key&&!$('dlg').open){const el=document.querySelector(key);if(el)el.focus({preventScroll:true})}
+ $('storewarn').innerHTML=storageOK?'':'<p class="alert"><b>Este navegador no está guardando los pedidos.</b> Descarga un respaldo y anota los turnos en papel.</p>'}
+
+/* ---------- acciones ---------- */
 function closeIfDone(pl){if(pl.placed.every(p=>find(p.uid).it.st!=='cut'||find(p.uid).it.plate!==pl.n))pl.state='cerrada'}
-const A={tab:v=>{tab=v;msg=''},design:v=>{draft.design=v;draft.ok=false},rm:v=>draft.items.splice(+v,1),
-add:()=>{const name=draft.name.trim().replace(/\s+/g,' ');if(!draft.ok||textGeom(name,draft.font,draft.design).error)return;draft.items.push({design:draft.design,font:draft.font,name});draft.name='';draft.ok=false;msg=''},
-confirm:()=>{const client=draft.client.trim();if(!client){msg='Falta el nombre del cliente.';return}if(!draft.items.length)return;
- const dup=S.orders.some(o=>!o.cancelled&&ostate(o)!=='Entregado'&&o.client.toLowerCase()===client.toLowerCase()&&JSON.stringify(o.items.map(i=>[i.design,i.name]))===JSON.stringify(draft.items.map(i=>[i.design,i.name])));
- if(dup&&confirmKey!=='dup'){confirmKey='dup';msg='Ya hay un pedido igual de este cliente. Toca otra vez si es uno nuevo.';return 'keep'}
- const n=S.next++,folio='T-'+String(n).padStart(3,'0');S.orders.push({n,folio,client,items:draft.items.map((it,i)=>({...it,uid:folio+'-'+(i+1),st:'pend'}))});draft={items:[],design:'D01',font:draft.font,name:'',client:'',ok:false};msg='Turno asignado: '+folio},
-mkplate:()=>{const list=pending().filter(x=>selection().includes(x.o.folio)),R=pack(list);if(!R.placed.length)return;const pl={n:S.plateNext++,state:'armada',w:S.cfg.w,h:S.cfg.h,placed:R.placed};S.plates.push(pl);for(const p of R.placed){const it=find(p.uid).it;it.st='prep';it.plate=pl.n}sel=null},
-undo:v=>{const pl=plate(v);for(const p of pl.placed){const it=find(p.uid).it;it.st='pend';delete it.plate}S.plates=S.plates.filter(p=>p!==pl)},
-start:v=>{if(S.plates.some(p=>p.state==='cortando'))return;const pl=plate(v);pl.state='cortando';pl.placed.forEach(p=>find(p.uid).it.st='cut')},
-done:v=>{plate(v).state='revision'},
-ok:v=>{const it=find(v).it,pl=plate(it.plate);it.st='ok';delete it.repeat;closeIfDone(pl)},
-rep:v=>{const[u,why]=v.split('|'),it=find(u).it,pl=plate(it.plate);it.st='pend';it.repeat=why;pl.placed.find(p=>p.uid===u).redo=true;delete it.plate;closeIfDone(pl)},
-svg:v=>download(plateFile(plate(v))+'_CORTE.svg',prodSVG(plate(v)),'image/svg+xml'),
-mapdl:v=>download(plateFile(plate(v))+'_MAPA-no-cortar.svg',mapSVG(plate(v)),'image/svg+xml'),
-deliver:v=>{if(confirmKey!=='d'+v){confirmKey='d'+v;return'keep'}S.orders.find(o=>o.folio===v).items.forEach(i=>i.st='delivered')},
-cancel:v=>{if(confirmKey!=='c'+v){confirmKey='c'+v;return'keep'}S.orders.find(o=>o.folio===v).cancelled=true},
-backup:()=>download('laserqueue-respaldo.json',JSON.stringify(S),'application/json'),
-reset:()=>{if(confirmKey!=='reset'){confirmKey='reset';return'keep'}S=blank();sel=null}};
-/* placas cerradas conservan su historial; una pieza repetida sale de la placa anterior */
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const r=A[b.dataset.a](b.dataset.v);if(r!=='keep')confirmKey='';save();render()});
-document.addEventListener('input',e=>{const t=e.target;if(t.id==='cl')draft.client=t.value;if(t.id==='nm'){draft.name=t.value;draft.ok=false;$('okk').checked=false;preview()}if(t.id==='okk'){draft.ok=t.checked;preview()}if(t.id==='ft'){draft.font=t.value;draft.ok=false;$('okk').checked=false;preview()}});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.sel){const c=selection();sel=t.checked?[...c,t.dataset.sel].slice(0,3):c.filter(f=>f!==t.dataset.sel);render()}
- if(t.dataset.cfg){const v=+t.value;if(v>=0&&(t.dataset.cfg==='margin'||t.dataset.cfg==='gap'||v>=100)){S.cfg[t.dataset.cfg]=v;save()}render()}
- if(t.id==='restore'&&t.files[0])t.files[0].text().then(x=>{try{const n=JSON.parse(x);if(!Array.isArray(n.orders)||!n.cfg)throw 0;S=n;save();msg='';render()}catch(e){$('storewarn').innerHTML='<div class="warn">Ese archivo no es un respaldo válido.</div>'}})});
+function approve(uid){const it=find(uid).it;if(it.st!=='cut')return;const pl=plate(it.plate);it.st='ok';delete it.repeat;closeIfDone(pl);
+ const o=find(uid).o;if(ostate(o)==='Listo')toast(`${o.folio} listo para recoger`)}
+const A={
+ tab:v=>{if(v!==tab)window.scrollTo(0,0);tab=v},close:()=>closeDlg(),
+ cat:v=>{cat=v;if($('cat')){$('cat').scrollTop=0;$('cat').scrollLeft=0}},
+ design:v=>{draft.design=v;draft.ok=false},font:v=>{draft.font=v;draft.ok=false},
+ rm:v=>{draft.items.splice(+v,1)},
+ add:()=>{const name=draft.name.trim().replace(/\s+/g,' ');if(!draft.ok||!name||textGeom(name,draft.font,draft.design).error)return;draft.items.push({design:draft.design,font:draft.font,name});draft.name='';draft.ok=false;toast(`${name} agregado al pedido`)},
+ confirm:()=>{const client=draft.client.trim();if(!client||!draft.items.length||draft.name.trim())return;const sig=L=>JSON.stringify(L.map(i=>[i.design,i.name]));
+  if(S.orders.some(o=>!o.cancelled&&ostate(o)!=='Entregado'&&o.client.toLowerCase()===client.toLowerCase()&&sig(o.items)===sig(draft.items)))
+   ask({title:'¿Pedido repetido?',body:`<p>${esc(client)} ya tiene un pedido igual sin entregar.</p>`,action:'confirmdup',label:'Sí, es uno nuevo'});else createOrder()},
+ confirmdup:()=>{closeDlg();createOrder()},
+ pick:v=>{const c=selection();sel=c.includes(v)?c.filter(f=>f!==v):[...c,v].slice(0,3)},
+ mkplate:()=>{const chosen=selection(),R=pack(pending().filter(x=>chosen.includes(x.o.folio)));if(!R.placed.length)return;const pl={n:S.plateNext++,state:'armada',w:S.cfg.w,h:S.cfg.h,placed:R.placed};S.plates.push(pl);for(const p of R.placed){const it=find(p.uid).it;it.st='prep';it.plate=pl.n}sel=null;window.scrollTo(0,0);toast(`Placa ${pl.n} creada`)},
+ undo:v=>{const pl=plate(v);for(const p of pl.placed){const it=find(p.uid).it;it.st='pend';delete it.plate}S.plates=S.plates.filter(p=>p!==pl)},
+ svg:v=>{const pl=plate(v);download(plateFile(pl)+'_CORTE.svg',prodSVG(pl),'image/svg+xml');pl.dl=true},
+ mapdl:v=>download(plateFile(plate(v))+'_MAPA-no-cortar.svg',mapSVG(plate(v)),'image/svg+xml'),
+ askstart:v=>ask({title:`Empezar corte de la placa ${v}`,body:'<p>Antes de continuar confirma:</p><ul><li>En LightBurn, las medidas son correctas.</li><li>Negro graba primero y rojo corta después.</li><li>Hay una persona vigilando el láser.</li></ul>',action:'start',value:v,label:'Confirmado, empezar'}),
+ start:v=>{closeDlg();if(S.plates.some(p=>p.state==='cortando'))return;const pl=plate(v);pl.state='cortando';pl.placed.forEach(p=>find(p.uid).it.st='cut')},
+ done:v=>{plate(v).state='revision'},
+ ok:v=>approve(v),
+ askall:v=>ask({title:'¿Revisaste todas las piezas?',body:'<p>Se aprobarán las que faltan. Si alguna salió mal, vuelve y márcala con “Repetir”.</p>',action:'okall',value:v,label:'Sí, todas están bien'}),
+ okall:v=>{closeDlg();const pl=plate(v);pl.placed.filter(p=>{const it=find(p.uid).it;return it.st==='cut'&&it.plate===pl.n}).forEach(p=>approve(p.uid))},
+ askrep:v=>{const{it,o}=find(v);ask({title:`Repetir “${esc(it.name)}”`,body:`<p>${o.folio} · ${esc(o.client)}. ¿Qué pasó? Volverá primero en la fila.</p>`,extra:`<button class="secondary" data-a="rep" data-v="${v}|error">Tiene un error</button>`,action:'rep',value:v+'|rota',label:'Se rompió'})},
+ rep:v=>{closeDlg();const[u,why]=v.split('|'),it=find(u).it,pl=plate(it.plate);it.st='pend';it.repeat=why;pl.placed.find(p=>p.uid===u).redo=true;delete it.plate;closeIfDone(pl)},
+ filter:v=>{filter=v;query=''},
+ askdeliver:v=>{const o=orderOf(v);ask({title:'Entregar pedido',body:`<p class="folio-hero">${o.folio}</p><p class="center"><b>${esc(o.client)}</b></p><ul class="lines">${o.items.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name}</small></span></li>`).join('')}</ul><p class="muted">Confirma turno, nombre y piezas con el cliente.</p>`,action:'deliver',value:v,label:'Entregado'})},
+ deliver:v=>{closeDlg();const o=orderOf(v);if(ostate(o)!=='Listo')return;o.items.forEach(i=>i.st='delivered');query='';toast(`${v} entregado`)},
+ askcancel:v=>ask({title:`Cancelar ${v}`,body:`<p>Se cancelará el pedido de ${esc(orderOf(v).client)}.</p>`,action:'cancel',value:v,label:'Cancelar pedido',danger:true}),
+ cancel:v=>{closeDlg();const o=orderOf(v);if(ostate(o)==='Pendiente')o.cancelled=true},
+ backup:()=>{download('laserqueue-respaldo.json',JSON.stringify(S),'application/json');S.lastBackup=Date.now()},
+ askreset:()=>ask({title:'¿Borrar todo?',body:'<p>Se borrarán todos los pedidos y placas. No se puede deshacer sin un respaldo.</p>',action:'reset',label:'Borrar todo',danger:true}),
+ reset:()=>{closeDlg();S=blank();sel=null;draft=newDraft();toast('Todo borrado')}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;A[b.dataset.a](b.dataset.v);save();render()});
+document.addEventListener('input',e=>{const t=e.target;
+ if(t.id==='cl'){draft.client=t.value;ready()}
+ if(t.id==='nm'){draft.name=t.value;draft.ok=false;$('okk').checked=false;preview()}
+ if(t.id==='okk'){draft.ok=t.checked;preview()}
+ if(t.id==='q'){query=t.value;$('olist').innerHTML=orderList()}});
+document.addEventListener('change',e=>{const t=e.target;
+ if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value;if(t.value!==''&&v>=0&&(k==='margin'||k==='gap'||v>=100)){S.cfg[k]=v;save()}render()}
+ if(t.id==='restore'&&t.files[0])t.files[0].text().then(x=>{try{const n=JSON.parse(x);if(!Array.isArray(n.orders)||!n.cfg)throw 0;
+   ask({title:'¿Restaurar este respaldo?',body:`<p>Tiene ${plural(n.orders.length,'pedido','pedidos')}. Reemplazará lo que hay ahora.</p>`,action:'dorestore',label:'Restaurar'});restoring=n}catch(err){toast('Ese archivo no es un respaldo válido')}t.value=''})});
+let restoring=null;
+A.dorestore=()=>{closeDlg();if(restoring){S=restoring;restoring=null;sel=null;toast('Respaldo restaurado')}};
 window.addEventListener('storage',e=>{if(e.key===KEY){load();render()}});
 load();render();

@@ -69,7 +69,7 @@ def main():
 
         def agrega(diseno, nombre, letra='fredoka'):
             pg.click(f'[data-a=design][data-v={diseno}]')
-            pg.select_option('#ft', letra)
+            pg.click(f'[data-a=font][data-v={letra}]')
             pg.fill('#nm', nombre)
             revisa(pg.is_disabled('#add'), 'debe pedir confirmación del nombre')
             pg.check('#okk')
@@ -81,7 +81,9 @@ def main():
             pg.fill('#cl', cliente)
             for pieza in piezas:
                 revisa(not agrega(*pieza), f'no dejó agregar {pieza}')
-            pg.click('[data-a=confirm]')
+            pg.click('#confirm')
+            revisa('T-0' in pg.inner_text('#dlg'), 'no mostró el turno')
+            acepta()
 
         def descarga(selector):
             with pg.expect_download() as d:
@@ -91,7 +93,16 @@ def main():
             return ruta
 
         def pestana(nombre):
-            pg.click(f'[data-a=tab][data-v={nombre}]')
+            if pg.locator('.exit').count():
+                pg.click('.exit')
+            pg.click(f'#nav [data-a=tab][data-v={nombre}]')
+
+        def acepta():
+            pg.click('#dlgok')
+            revisa_cerrado()
+
+        def revisa_cerrado():
+            revisa(not pg.evaluate("document.getElementById('dlg').open"), 'el diálogo quedó abierto')
 
         pedido('Ana', [('D15', 'Darien'), ('D16', 'Jean', 'pacifico')])
         pedido('Luis', [('D01', 'Sofía', 'lobster'), ('D19', 'Mateo')])
@@ -99,6 +110,18 @@ def main():
         pedido('Pedro', [('D04', 'Peña')])
         revisa('muy pequeño' in (agrega('D23', 'Maximiliano', 'pacifico') or ''), 'nombre largo sin bloqueo')
         revisa('no están disponibles' in (agrega('D15', 'Ana❤') or ''), 'carácter no disponible sin bloqueo')
+
+        # no deja dar turno con un nombre sin agregar, y avisa de un pedido repetido
+        pg.fill('#cl', 'Pedro')
+        agrega('D04', 'Peña')
+        pg.fill('#nm', 'Olvidado')
+        revisa(pg.is_disabled('#confirm'), 'dio turno con un nombre sin agregar')
+        pg.fill('#nm', '')
+        pg.click('#confirm')
+        revisa('repetido' in pg.inner_text('#dlg'), 'sin aviso de pedido repetido')
+        pg.click('#dlg [data-a=close]')
+        pg.click('[data-a=rm][data-v="0"]')
+        pg.fill('#cl', '')
 
         pestana('placas')
         pg.click('[data-a=mkplate]')
@@ -108,18 +131,21 @@ def main():
         ET.parse(descarga('[data-a=mapdl]'))
 
         # repetir una pieza y meterla a otra placa antes de cerrar la primera
-        pg.click('[data-a=start]')
+        pg.click('[data-a=askstart]')
+        acepta()
         pg.click('[data-a=done]')
-        pg.click('[data-a=rep][data-v="T-001-1|rota"]')
+        pg.click('[data-a=askrep][data-v="T-001-1"]')
+        pg.click('#dlg [data-a=rep][data-v="T-001-1|rota"]')
         pg.click('[data-a=mkplate]')
         revisa('Va a repetirse' in pg.inner_text('#view'), 'la pieza repetida aparece como aprobada')
-        while pg.locator('[data-a=ok]').count():
-            pg.locator('[data-a=ok]').first.click()
+        pg.locator('[data-a=ok]').first.click()
+        pg.click('[data-a=askall]')
+        acepta()
         pg.reload()
         pestana('turnos')
         publico = pg.inner_text('#view')
         revisa('T-002' in publico and 'Ana' not in publico and 'Luis' not in publico, 'pantalla pública de turnos')
-        pestana('cola')
+        pestana('ajustes')
         respaldo = descarga('[data-a=backup]')
         estados = {o['folio']: [i['st'] for i in o['items']] for o in json.loads(respaldo.read_text(encoding='utf-8'))['orders']}
         revisa(estados == {'T-001': ['prep', 'ok'], 'T-002': ['ok', 'ok'], 'T-003': ['ok', 'ok'], 'T-004': ['prep']}, str(estados))
@@ -132,16 +158,29 @@ def main():
         pestana('cola')
         revisa('María José' in pg.inner_text('#view'), 'sin internet no abre o pierde pedidos')
 
+        # buscar sin acentos y entregar
+        pg.fill('#q', 'maria jose')
+        revisa(pg.locator('.ordercard').count() == 1, 'la búsqueda no encontró el pedido')
+        pg.click('[data-a=askdeliver]')
+        acepta()
+        pg.click('[data-a=filter][data-v=entregados]')
+        revisa('T-003' in pg.inner_text('#view'), 'no quedó como entregado')
+
         # restaurar respaldo
         pg.evaluate('() => { S = blank(); save(); }')
         pg.reload()
         pestana('cola')
+        pestana('ajustes')
         pg.set_input_files('#restore', str(respaldo))
+        pg.wait_for_selector('#dlgok')
+        acepta()
+        pestana('cola')
+        pg.click('[data-a=filter][data-v=todos]')
         pg.wait_for_function("() => document.getElementById('view').innerText.includes('María José')")
 
         # pantalla de celular
         pg.set_viewport_size({'width': 390, 'height': 800})
-        for nombre in ('pedido', 'placas', 'cola', 'turnos'):
+        for nombre in ('pedido', 'placas', 'cola', 'ajustes', 'turnos'):
             pestana(nombre)
             ancho = pg.evaluate('document.documentElement.scrollWidth')
             revisa(ancho <= 390, f'{nombre} se desborda en celular: {ancho}px')

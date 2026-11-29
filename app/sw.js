@@ -4,11 +4,13 @@
 const VERSION = 'dev';
 const CACHE = 'laserqueue-' + VERSION;
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'pwa.js', 'manifest.webmanifest',
-  'vendor/polygon-clipping.umd.min.js', 'icons/icono-192.png', 'icons/icono-512.png'];
+  'vendor/polygon-clipping.umd.min.js', 'fonts/fredoka-latin-600-normal.woff', 'icons/icono-192.png', 'icons/icono-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
 });
+/* Solo cuando el dueño toca "Actualizar ahora". */
+self.addEventListener('message', e => { if (e.data === 'activar') self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(ks => Promise.all(ks.filter(k => k.startsWith('laserqueue-') && k !== CACHE).map(k => caches.delete(k))))
