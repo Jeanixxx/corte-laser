@@ -194,6 +194,28 @@ body[data-tab=turnos] main{max-width:none;padding:0}
 .board-cols{display:grid;grid-template-columns:1fr 1fr;gap:3vw}
 .eta{margin:auto 0 0;padding-top:2.5vh;border-top:1px solid rgba(255,255,255,.15);font-size:clamp(1rem,1.9vw,1.5rem);color:#b7c2d6}.eta b{color:#7fe0cf}
 
+/* tamaño y precio */
+.sizes{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin-top:6px}
+.sizeopt{display:flex;flex-direction:column;align-items:center;gap:1px;padding:10px 6px;border:1.5px solid var(--line2);border-radius:var(--rk);background:var(--surface);line-height:1.25}
+.sizeopt span{font-weight:600;color:var(--mute);font-size:.85rem}
+.sizeopt em{font-style:normal;font-weight:800;font-size:.9rem;min-height:1.2em}
+.sizeopt[aria-pressed=true]{border-color:var(--accent);background:var(--soft);box-shadow:0 0 0 1px var(--accent)}
+.pricebox{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:16px;padding:14px 18px;background:var(--navy);color:#fff;border-radius:var(--rk)}
+.pricebox span{font-weight:600;color:#c3cde0}.pricebox b{font:800 1.8rem/1.1 var(--ui);letter-spacing:-.01em}
+.pricebox .muted{color:#c3cde0;font-size:.9rem}
+.pricebox.total{margin-top:18px}
+.lp{font-weight:800;white-space:nowrap}
+.ordertotal{display:flex;justify-content:space-between;align-items:baseline;margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
+.ordertotal b{font:800 1.3rem var(--ui)}
+.total-big{font-size:1.1rem;margin:14px 0 0}.total-big b{font:800 1.8rem var(--ui)}
+.ticketdlg .total-big b{color:#ffb27a}.total-big.dark b{color:var(--accent)}
+.sizerow{display:grid;grid-template-columns:minmax(0,1fr) 92px auto 44px;gap:8px;align-items:center;margin-top:10px}
+.sizerow .wide-row{grid-column:1/-1;margin:0}.unit{color:var(--mute);font-weight:600}
+.subh{margin:20px 0 0;font-size:1rem}
+.field small{display:block;font-weight:400;margin-top:4px}
+.demo-t{margin:18px 0 6px}
+.demo{width:100%;border-collapse:collapse;font-size:.9rem}.demo td{padding:7px 4px;border-top:1px solid var(--line)}.demo td:last-child{text-align:right}
+
 @media (max-width:900px){
  .shell{display:block}
  body{padding-bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 12px)}
@@ -222,6 +244,7 @@ body[data-tab=turnos] main{max-width:none;padding:0}
  .toast{bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 90px)}
  .cards{grid-template-columns:minmax(0,1fr)}
  .toolbar .segment{width:100%;overflow-x:auto}.toolbar .segment button{padding:6px 4px;font-size:.875rem}
+ .sizerow{grid-template-columns:minmax(0,1fr) 84px auto 44px}
  .board-cols{grid-template-columns:1fr}
  .board-top{flex-wrap:wrap}
 }

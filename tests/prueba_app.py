@@ -1,8 +1,8 @@
 """Prueba la app de punta a punta en un navegador y mide los SVG de corte que genera."""
-import functools, http.server, json, pathlib, sys, tempfile, threading
+import functools, http.server, json, math, pathlib, sys, tempfile, threading
 import xml.etree.ElementTree as ET
 from playwright.sync_api import sync_playwright
-from shapely.geometry import Polygon
+from shapely.geometry import LinearRing, Polygon
 
 APP = pathlib.Path(__file__).resolve().parent.parent / 'app'
 MIN_PARED, MIN_SEPARACION, MIN_NOMBRE, MIN_HUECO = 2.3, 4.0, 2.4, 2.0
@@ -237,6 +237,83 @@ def main():
         for texto, n in placas:
             mide_svg(texto, n)
         revisa(sum(n for _, n in placas) == 24, 'no se probaron los 24 diseños')
+
+        # tamaños: todos los diseños, escalados, siguen cumpliendo las medidas del láser
+        for cm in (12, 15):
+            escaladas = pg.evaluate('''(cm) => {
+              const salida = []; let ids = DATA.designs.map(d => d.id), k = 0;
+              while (ids.length) {
+                S = blank(); pc.key = '';
+                const items = ids.slice(0, 8).map(design => ({design, name: 'Leo', font: 'fredoka', size: cm, uid: 'u' + (k++), st: 'pend'}));
+                S.orders = [{n: 1, folio: 'T-001', client: 'x', items}];
+                const r = pack(items.map(it => ({o: S.orders[0], it})));
+                if (!r.placed.length) throw new Error('no cabe ' + ids[0] + ' a ' + cm + ' cm');
+                salida.push([prodSVG({w: 300, h: 300, placed: r.placed}), r.placed.length]);
+                const puestos = new Set(r.placed.map(p => items.find(i => i.uid === p.uid).design));
+                ids = ids.filter(d => !puestos.has(d));
+              }
+              return salida;
+            }''', cm)
+            for texto, n in escaladas:
+                mide_svg(texto, n)
+            revisa(sum(n for _, n in escaladas) == 24, f'no se probaron los 24 diseños a {cm} cm')
+
+        # precio: sale del mismo archivo que se corta (largo de corte y área grabada)
+        AJUSTES = '{perMin: 4, cutSpeed: 10, cutPasses: 2, engSpeed: 100, engStep: 0.1, material: 8, margin: 20, round: 5}'
+        res = pg.evaluate('''() => {
+          S = blank(); S.cfg.price = %s; pc.key = '';
+          const it = {design: 'D15', font: 'fredoka', name: 'Darien', size: 12, uid: 'u1', st: 'pend'};
+          S.orders = [{n: 1, folio: 'T-001', client: 'x', items: [it]}];
+          const r = pack([{o: S.orders[0], it}]);
+          const t = textGeom('Darien', 'fredoka', itk(it)), L = laserMin(itk(it), t.mp), q = quote('D15', 12, t.mp);
+          return {svg: prodSVG({w: 300, h: 300, placed: r.placed}), cut: L.cut, eng: L.eng, price: q.price};
+        }''' % AJUSTES)
+        raiz = ET.fromstring(res['svg'].encode())
+        largo, letras = 0.0, Polygon()
+        for r in raiz:
+            if r.get('stroke') == '#FF0000':
+                largo += sum(LinearRing(a).length for a in anillos(r.get('d')))
+            elif r.get('fill') == '#000000':
+                for a in anillos(r.get('d')):
+                    letras = letras.symmetric_difference(Polygon(a).buffer(0))
+        corte, grabado = largo * 2 / 10 / 60, letras.area / 0.1 / 100 / 60
+        revisa(abs(corte - res['cut']) / corte < 0.01, f'minutos de corte {res["cut"]:.3f}, el archivo da {corte:.3f}')
+        revisa(abs(grabado - res['eng']) / grabado < 0.02, f'minutos de grabado {res["eng"]:.3f}, el archivo da {grabado:.3f}')
+        costo = ((corte + grabado) * 4 + 8 * 1.2 ** 2) * 1.2
+        revisa(res['price'] == math.ceil(costo / 5 - 1e-9) * 5, f'precio {res["price"]}, esperado {costo:.2f} redondeado a 5')
+
+        # precio en pantalla: cambia con el tamaño, suma el pedido y se ve en el turno
+        pg.set_viewport_size({'width': 1100, 'height': 900})
+        pg.evaluate("() => { S = blank(); S.cfg.price = %s; save(); }" % AJUSTES)
+        pg.reload()
+        pestana('pedido')
+        dinero = lambda sel: int(''.join(c for c in pg.inner_text(sel) if c.isdigit()))
+        pg.fill('#cl', 'Rita')
+        pg.click('#next1')
+        pg.click('[data-a=design][data-v=D15]')
+        revisa('desde' in pg.inner_text('#pricebox'), 'sin nombre debía decir "desde"')
+        pg.fill('#nm', 'Darien')
+        p10 = dinero('#pricebox b')
+        pg.click('[data-a=size][data-v="15"]')
+        p15 = dinero('#pricebox b')
+        revisa(p15 > p10 > 0, f'el tamaño no cambia el precio: {p10} -> {p15}')
+        pg.check('#okk')
+        pg.click('#add')
+        revisa(dinero('.lines.big .lp') == p15 and dinero('.pricebox.total b') == p15, 'el resumen no muestra el precio de la pieza y el total')
+        pg.click('#confirm')
+        revisa('Total' in pg.inner_text('#dlg') and str(p15) in pg.inner_text('#dlg'), 'el turno no muestra el total')
+        acepta()
+        estado = pg.evaluate('() => S.orders[0].items[0]')
+        revisa(estado['size'] == 15 and estado['price'] == p15, f'el pedido no guardó tamaño y precio: {estado}')
+
+        # un tamaño que no cabe en la placa no se puede agregar
+        pg.evaluate("() => { S.cfg.sizes = [{n: 'Enorme', cm: 35}]; save(); render(); }")
+        pg.fill('#cl', 'Sara')
+        pg.click('#next1')
+        pg.click('[data-a=design][data-v=D15]')
+        pg.fill('#nm', 'Ana')
+        pg.check('#okk')
+        revisa(pg.is_disabled('#add') and 'no cabe' in pg.inner_text('#prev'), 'dejó agregar una pieza que no cabe en la placa')
 
         revisa(not errores, f'errores en la página: {errores}')
         revisa(not externas, f'la app pidió recursos externos: {externas}')

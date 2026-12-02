@@ -2,8 +2,8 @@
 const D=Object.fromEntries(DATA.designs.map(d=>[d.id,d]));
 const FONTS={fredoka:'Gordita',pacifico:'Redonda',lobster:'Clásica'};
 const MINX=5, KEY='laserqueue-v1', COL=['#b51f2a','#1f5f9f','#1d7a4c','#8a4a9e','#a86a08','#3d4a55'];
-const blank=()=>({next:1,plateNext:1,orders:[],plates:[],cfg:{w:300,h:300,margin:5,gap:4,pieceMin:3}});
-const newDraft=(font='fredoka')=>({items:[],design:'D01',picked:false,step:'cliente',font,name:'',client:'',ok:false});
+const blank=()=>({next:1,plateNext:1,orders:[],plates:[],cfg:{w:300,h:300,margin:5,gap:4,pieceMin:3,price:{cutPasses:1,round:5}}});
+const newDraft=(font='fredoka')=>({items:[],design:'D01',picked:false,size:null,step:'cliente',font,name:'',client:'',ok:false});
 let S=blank(),storageOK=true,tab='pedido',draft=newDraft(),sel=null,cat='Todos',filter='listos',query='';
 function load(){try{const t=localStorage.getItem(KEY);if(t)S=JSON.parse(t)}catch(e){storageOK=false}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){storageOK=false}}
@@ -47,19 +47,19 @@ function mask(id,rot){const key=id+'|'+rot+'|'+S.cfg.gap;if(mc[key])return mc[ke
   if(inside||near)cells.push([i,j])}}
  return mc[key]={cells,pw,ph,k}}
 function tryPack(list,score){const{w,h,margin}=S.cfg,K=12,GW=Math.ceil(w/CELL)+2*K,occ=new Uint8Array(GW*(Math.ceil(h/CELL)+2*K)),placed=[],left=[];
- for(const x of list){let best=null;for(let rot=0;rot<4;rot++){const m=mask(x.it.design,rot),off=m.cells.map(([i,j])=>(j+K)*GW+i+K),ni=Math.floor((w-2*margin-m.pw)/CELL),nj=Math.floor((h-2*margin-m.ph)/CELL);
+ for(const x of list){let best=null;for(let rot=0;rot<4;rot++){const m=mask(itk(x.it),rot),off=m.cells.map(([i,j])=>(j+K)*GW+i+K),ni=Math.floor((w-2*margin-m.pw)/CELL),nj=Math.floor((h-2*margin-m.ph)/CELL);
    for(let j=0;j<=nj;j++)for(let i=0;i<=ni;i++){const sc=score(i*CELL,j*CELL,m.pw,m.ph);if(best&&sc>=best.sc)continue;const base=j*GW+i;let free=true;for(let n=0;n<off.length;n++)if(occ[base+off[n]]){free=false;break}
     if(free)best={sc,i,j,rot,off,m}}}
   if(!best){left.push(x);continue}
   for(const o of best.off)occ[best.j*GW+best.i+o]=1;
   placed.push({uid:x.it.uid,x:margin+best.i*CELL,y:margin+best.j*CELL,rot:best.rot,w:best.m.pw,h:best.m.ph})}
  return{placed,left}}
-function pack(list){const key=JSON.stringify([S.cfg,list.map(x=>[x.it.uid,x.it.design])]);if(pc.key===key)return pc.val;
+function pack(list){const key=JSON.stringify([S.cfg,list.map(x=>[x.it.uid,x.it.design,x.it.size||0])]);if(pc.key===key)return pc.val;
  const{w,h}=S.cfg,sc=[(x,y,pw,ph)=>(y+ph)*1000+x,(x,y,pw,ph)=>(x+pw)*1000+y,(x,y,pw,ph)=>Math.min(x,w-x-pw)+Math.min(y,h-y-ph)+(y+x/1000)/1000];
  let best=null;for(const s of sc){const r=tryPack(list,s);if(!best||r.placed.length>best.placed.length)best=r;if(!best.left.length)break}
  best.placed.sort((a,b)=>(Math.round(a.y/40)-Math.round(b.y/40))||a.x-b.x);best.placed.forEach((p,i)=>p.pos=i+1);pc.key=key;pc.val=best;return best}
 const tf=(p,id)=>{const f=rotPt(id,p.rot);return q=>{const r=f(q);return[p.x+r[0],p.y+r[1]]}};
-function geomOf(p){const{it}=find(p.uid),t=textGeom(it.name,it.font,it.design),f=tf(p,it.design);return{rings:D[it.design].rings.map(r=>r.map(f)),text:mapPts(t.mp,f)}}
+function geomOf(p){const{it}=find(p.uid),k=itk(it),t=textGeom(it.name,it.font,k),f=tf(p,k);return{rings:D[k].rings.map(r=>r.map(f)),text:mapPts(t.mp,f)}}
 const size=pl=>({w:pl.w||S.cfg.w,h:pl.h||S.cfg.h});
 const svgHead=({w,h})=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">`;
 function prodSVG(pl){const G=pl.placed.map(geomOf);let s='<?xml version="1.0" encoding="UTF-8"?>\n'+svgHead(size(pl))+'\n';
@@ -82,10 +82,35 @@ const orderOf=f=>S.orders.find(o=>o.folio===f);
 const plate=n=>S.plates.find(p=>p.n==n);
 const pending=()=>items().filter(x=>!x.o.cancelled&&x.it.st==='pend').sort((a,b)=>(b.it.repeat?1:0)-(a.it.repeat?1:0)||a.o.n-b.o.n);
 const toCut=()=>items().filter(x=>!x.o.cancelled&&['pend','prep','cut'].includes(x.it.st)).length;
-/* espera estimada: piezas por cortar x minutos por pieza (se ajusta en Ajustes), redondeada hacia arriba de 5 en 5 */
+/* tamaños: los diseños miden ~10 cm; otro tamaño es una copia escalada de la geometría (nombre incluido) */
+const BASE_CM=10,MIN_CM=BASE_CM*2/2.3,DEF_SIZES=[{n:'Chico',cm:10},{n:'Mediano',cm:12},{n:'Grande',cm:15}];
+const sizes=()=>Array.isArray(S.cfg.sizes)&&S.cfg.sizes.length?S.cfg.sizes:DEF_SIZES;
+const ensureSizes=()=>{if(!Array.isArray(S.cfg.sizes)||!S.cfg.sizes.length)S.cfg.sizes=DEF_SIZES.map(z=>({...z}))};
+function dk(id,cm){cm=+cm||BASE_CM;if(cm===BASE_CM)return id;const k=id+'@'+cm;
+ if(!D[k]){const f=cm/BASE_CM,d=D[id],sc=r=>r.map(q=>[q[0]*f,q[1]*f]);D[k]={...d,rings:d.rings.map(sc),box:d.box.map(n=>n*f),b:d.b.map(n=>n*f)}}return k}
+const itk=it=>dk(it.design,it.size);
+const szTag=it=>it.size?` · ${it.size} cm`:'';
+function fitsPlate(key){const[a,b,c,e]=D[key].b,W=c-a,H=e-b,m=S.cfg.margin,aw=S.cfg.w-2*m,ah=S.cfg.h-2*m;return(W<=aw&&H<=ah)||(H<=aw&&W<=ah)}
+/* precio: tiempo de láser (corte + grabado) x precio por minuto, más material, margen y redondeo hacia arriba */
+const PR=()=>S.cfg.price||{};
+const ringArea=r=>{let t=0;for(let i=0,n=r.length;i<n;i++){const p=r[i],q=r[(i+1)%n];t+=p[0]*q[1]-q[0]*p[1]}return Math.abs(t)/2};
+const ringLen=r=>{let t=0;for(let i=0,n=r.length;i<n;i++){const p=r[i],q=r[(i+1)%n];t+=Math.hypot(q[0]-p[0],q[1]-p[1])}return t};
+const mpArea=mp=>mp.reduce((t,p)=>t+ringArea(p[0])-p.slice(1).reduce((u,h)=>u+ringArea(h),0),0);
+const laserOK=()=>{const p=PR();return p.cutSpeed>0&&p.engSpeed>0&&p.engStep>0};
+const priced=()=>laserOK()&&PR().perMin>0;
+function laserMin(key,mp){const p=PR(),cut=D[key].rings.reduce((t,r)=>t+ringLen(r),0)*(p.cutPasses>0?p.cutPasses:1)/p.cutSpeed,eng=mp?mpArea(mp)/p.engStep/p.engSpeed:0;return{cut:cut/60,eng:eng/60}}
+function quote(id,cm,mp){if(!laserOK())return null;const p=PR(),L=laserMin(dk(id,cm),mp),f=(+cm||BASE_CM)/BASE_CM,
+ mat=p.material>0?p.material*f*f:0,cost=(p.perMin>0?(L.cut+L.eng)*p.perMin:0)+mat,raw=cost*(1+(p.margin>0?p.margin:0)/100);
+ return{...L,min:L.cut+L.eng,mat,cost,price:p.round>0?Math.ceil(raw/p.round-1e-9)*p.round:Math.round(raw)}}
+const money=n=>'$'+Math.round(n).toLocaleString('es-MX');
+const hasPrice=i=>typeof i.price==='number';
+const orderTotal=o=>o.items.length&&o.items.every(hasPrice)?o.items.reduce((t,i)=>t+i.price,0):null;
+/* espera estimada: minutos de láser de lo que falta (o minutos por pieza si aún no hay velocidades) */
 const pieceMin=()=>S.cfg.pieceMin>0?S.cfg.pieceMin:3;
-function waitText(n){const m=Math.max(5,Math.ceil(n*pieceMin()/5)*5),h=Math.floor(m/60),r=m%60;return '≈ '+(h?h+' h'+(r?' '+r+' min':''):m+' min')}
-const mini=(it,cls='mini')=>`<span class="${cls}">${thumb(it.design,textGeom(it.name,it.font,it.design).mp)}</span>`;
+const itemMin=it=>it.min>0?it.min:pieceMin();
+const queueMin=()=>items().filter(x=>!x.o.cancelled&&['pend','prep','cut'].includes(x.it.st)).reduce((t,x)=>t+itemMin(x.it),0);
+function waitText(min){const m=Math.max(5,Math.ceil(min/5)*5),h=Math.floor(m/60),r=m%60;return '≈ '+(h?h+' h'+(r?' '+r+' min':''):m+' min')}
+const mini=(it,cls='mini')=>`<span class="${cls}">${thumb(itk(it),textGeom(it.name,it.font,itk(it)).mp)}</span>`;
 let toastTimer=0;
 function toast(text){const el=$('toast');el.textContent=text;el.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),2800)}
 function ask({title,body='',action,value='',label,danger=false,extra='',cancel='Volver',cls=''}){const d=$('dlg');
@@ -95,12 +120,13 @@ const closeDlg=()=>{if($('dlg').open)$('dlg').close()};
 const empty=(title,text,button='')=>`<div class="empty"><h2>${title}</h2><p>${text}</p>${button}</div>`;
 
 /* ---------- nuevo pedido, paso a paso ---------- */
+const curCm=()=>sizes().some(z=>z.cm===draft.size)?draft.size:sizes()[0].cm;
 const STEPS=[['cliente','Cliente'],['diseno','Diseño'],['nombre','Nombre'],['resumen','Pedido']];
 const canGo=k=>k==='cliente'||(k==='diseno'&&!!draft.client.trim())||(k==='nombre'&&!!draft.client.trim()&&draft.picked)||(k==='resumen'&&!!draft.client.trim()&&draft.items.length>0);
 const progress=()=>{const cur=STEPS.findIndex(x=>x[0]===draft.step);
  return `<ol class="progress" aria-label="Pasos del pedido">${STEPS.map(([k,l],i)=>`<li class="${i<cur?'done':i===cur?'now':''}"><button data-a="step" data-v="${k}" ${i===cur?'aria-current="step"':''} ${canGo(k)?'':'disabled'}><span class="n">${i<cur?'✓':i+1}</span><span class="l">${l}</span></button></li>`).join('')}</ol>`};
 const who=()=>`<button class="link whochip" data-a="step" data-v="cliente">Para <b>${esc(draft.client.trim())}</b> · Cambiar</button>`;
-const queueLine=()=>{const n=toCut();return n?`En la fila hay ${plural(n,'pieza','piezas')} por cortar. Una pieza nueva estaría lista en ${waitText(n+1).slice(2)}.`:'La fila está vacía.'};
+const queueLine=()=>{const n=toCut();return n?`En la fila hay ${plural(n,'pieza','piezas')} por cortar. Una pieza nueva estaría lista en ${waitText(queueMin()+pieceMin()).slice(2)}.`:'La fila está vacía.'};
 function vPedido(){const st=draft.step;let body='';
  if(st==='cliente')body=`<section class="card step"><h2>¿Quién recoge el pedido?</h2><p class="muted">Su nombre aparece en el turno y al entregar.</p>
   <label class="sr" for="cl">Nombre del cliente</label>
@@ -119,32 +145,41 @@ function vPedido(){const st=draft.step;let body='';
     <input type="text" id="nm" class="big-input" maxlength="24" value="${esc(draft.name)}" autocomplete="off" autocapitalize="words" placeholder="Ej. Darien">
     <span class="field" id="fontlbl">Letra</span>
     <div class="segment" role="group" aria-labelledby="fontlbl">${Object.entries(FONTS).map(([k,v])=>`<button data-a="font" data-v="${k}" aria-pressed="${draft.font===k}">${v}</button>`).join('')}</div>
+    <span class="field" id="sizelbl">Tamaño</span>
+    <div class="sizes" role="group" aria-labelledby="sizelbl">${sizes().map(z=>`<button class="sizeopt" data-a="size" data-v="${z.cm}" aria-pressed="${curCm()===z.cm}"><b>${esc(z.n)}</b><span>${z.cm} cm</span><em class="sp" data-cm="${z.cm}"></em></button>`).join('')}</div>
+    <div class="pricebox" id="pricebox"></div>
     <label class="check box"><input type="checkbox" id="okk" ${draft.ok?'checked':''}><span>El cliente revisó que el nombre está bien escrito</span></label>
     <div class="stepbar"><button class="primary" id="add" data-a="add">Agregar al pedido</button></div>
    </div></div></section>`;
  else{const n=draft.items.length,pend=draft.name.trim();
   body=`<section class="card step"><div class="stephead"><div><h2>Revisa el pedido</h2><p class="muted">${plural(n,'pieza','piezas')} para <b>${esc(draft.client.trim())}</b></p></div><button class="link whochip" data-a="step" data-v="cliente">Cambiar cliente</button></div>
   ${pend?`<div class="alert" role="alert"><p><b>Hay un nombre sin agregar:</b> “${esc(pend)}”.</p><div class="actions left"><button class="secondary" data-a="step" data-v="nombre">Volver a agregarlo</button><button class="ghost" data-a="dropname">Descartarlo</button></div></div>`:''}
-  <ul class="lines big">${draft.items.map((it,i)=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name} · ${FONTS[it.font]}</small></span><button class="icon" data-a="rm" data-v="${i}" aria-label="Quitar ${esc(it.name)}">✕</button></li>`).join('')}</ul>
+  <ul class="lines big">${draft.items.map((it,i)=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name} · ${FONTS[it.font]}${szTag(it)}</small></span>${hasPrice(it)?`<span class="lp">${money(it.price)}</span>`:''}<button class="icon" data-a="rm" data-v="${i}" aria-label="Quitar ${esc(it.name)}">✕</button></li>`).join('')}</ul>
+  ${orderTotal({items:draft.items})!==null?`<div class="pricebox total"><span>Total del pedido</span><b>${money(orderTotal({items:draft.items}))}</b></div>`:''}
   <div class="stepbar split"><button class="secondary" data-a="another">Agregar otra pieza</button><button class="primary" id="confirm" data-a="confirm">Dar turno</button></div>
   <p class="hint" id="why" role="status"></p></section>`}
  return `<div class="flow">${progress()}${body}</div>`}
-function preview(){const el=$('prev');if(!el)return;const name=draft.name.trim().replace(/\s+/g,' '),t=name?textGeom(name,draft.font,draft.design):{};
- el.innerHTML=`<div class="stage">${thumb(draft.design,t.mp)}</div><p class="stage-name"><b>${draft.design}</b> ${D[draft.design].name}${t.lines>1?' · nombre en dos líneas':''}</p>${t.error?`<p class="alert" role="alert">${esc(t.error)}</p>`:''}`;
- const add=$('add');if(add)add.disabled=!name||!!t.error||!draft.ok}
+function preview(){const el=$('prev');if(!el)return;const cm=curCm(),key=dk(draft.design,cm),name=draft.name.trim().replace(/\s+/g,' '),t=name?textGeom(name,draft.font,key):{},fits=fitsPlate(key);
+ el.innerHTML=`<div class="stage">${thumb(key,t.mp)}</div><p class="stage-name"><b>${draft.design}</b> ${D[draft.design].name} · ${cm} cm${t.lines>1?' · nombre en dos líneas':''}</p>${t.error?`<p class="alert" role="alert">${esc(t.error)}</p>`:''}${fits?'':`<p class="alert" role="alert">Este tamaño no cabe en la placa de ${S.cfg.w} × ${S.cfg.h} mm. Elige uno más chico.</p>`}`;
+ const add=$('add');if(add)add.disabled=!name||!!t.error||!draft.ok||!fits;
+ const pb=$('pricebox');if(pb){const ok=name&&!t.error,q=priced()?quote(draft.design,cm,ok?t.mp:null):null;
+  pb.innerHTML=q?`<span>Precio de esta pieza</span><b>${ok?'':'desde '}${money(q.price)}</b>`:'<span class="muted">Falta configurar el precio en Ajustes.</span>'}
+ document.querySelectorAll('.sp').forEach(e=>{const c=+e.dataset.cm,k=dk(draft.design,c);if(!fitsPlate(k)){e.textContent='No cabe';return}
+  const g=name?textGeom(name,draft.font,k):{};if(name&&g.error){e.textContent='Nombre muy chico';return}
+  const q=priced()?quote(draft.design,c,name?g.mp:null):null;e.textContent=q?(name?'':'desde ')+money(q.price):''})}
 function ready(){const n1=$('next1');if(n1)n1.disabled=!draft.client.trim();
  const cf=$('confirm');if(!cf)return;const pend=draft.name.trim(),why=!draft.client.trim()?'Escribe quién recoge.':!draft.items.length?'Primero agrega al menos una pieza.':pend?'Resuelve el nombre sin agregar.':'';
- cf.disabled=!!why;const ahead=toCut();$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido. Espera ${waitText(ahead+draft.items.length)}.`:`No hay piezas antes en la fila. Espera ${waitText(draft.items.length)}.`)}
-function createOrder(){const client=draft.client.trim(),ahead=toCut(),n=S.next++,folio='T-'+String(n).padStart(3,'0');
+ cf.disabled=!!why;const ahead=toCut(),mine=draft.items.reduce((t,i)=>t+itemMin(i),0);$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido. Espera ${waitText(queueMin()+mine)}.`:`No hay piezas antes en la fila. Espera ${waitText(mine)}.`)}
+function createOrder(){const client=draft.client.trim(),ahead=toCut(),qm=queueMin(),n=S.next++,folio='T-'+String(n).padStart(3,'0');
  const mine=draft.items;S.orders.push({n,folio,client,items:mine.map((it,i)=>({...it,uid:folio+'-'+(i+1),st:'pend'}))});const count=mine.length;draft=newDraft(draft.font);
  /* pantalla pensada para mostrársela al cliente: turno grande, sus piezas y la espera */
- ask({title:'Tu turno',cls:'ticketdlg',body:`<p class="folio-hero">${folio}</p><p class="center who-big">${esc(client)}</p><ul class="lines">${mine.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name}</small></span></li>`).join('')}</ul><p class="center wait-big">Listo en aprox. <b>${waitText(ahead+count).slice(2)}</b></p><p class="center muted">${ahead?`${plural(ahead,'pieza','piezas')} antes en la fila.`:'Eres el siguiente en la fila.'} Es un estimado: el corte puede tardar más.</p>`,action:'close',label:'Siguiente cliente',cancel:''})}
+ ask({title:'Tu turno',cls:'ticketdlg',body:`<p class="folio-hero">${folio}</p><p class="center who-big">${esc(client)}</p><ul class="lines">${mine.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name}${szTag(it)}</small></span>${hasPrice(it)?`<span class="lp">${money(it.price)}</span>`:''}</li>`).join('')}</ul>${orderTotal({items:mine})!==null?`<p class="center total-big">Total <b>${money(orderTotal({items:mine}))}</b></p>`:''}<p class="center wait-big">Listo en aprox. <b>${waitText(qm+mine.reduce((t,i)=>t+itemMin(i),0)).slice(2)}</b></p><p class="center muted">${ahead?`${plural(ahead,'pieza','piezas')} antes en la fila.`:'Eres el siguiente en la fila.'} Es un estimado: el corte puede tardar más.</p>`,action:'close',label:'Siguiente cliente',cancel:''})}
 
 /* ---------- cortar ---------- */
 function selection(){const folios=[...new Set(pending().map(x=>x.o.folio))];if(sel===null)return folios.slice(0,3);return sel.filter(f=>folios.includes(f))}
 function owners(pl){const C=plateColors(pl),review=pl.state==='revision';
  return `<div class="owners">${Object.keys(C).map(f=>`<section style="--owner:${C[f]}"><h3><span class="folio">${f}</span> ${esc(orderOf(f).client)}</h3><ul>${pl.placed.filter(p=>find(p.uid).o.folio===f).map(p=>{const{it}=find(p.uid),waiting=it.st==='cut'&&it.plate===pl.n;
-  return `<li><span class="pos">${p.pos}</span><span class="what"><b>${esc(it.name)}</b><small>${it.design} ${D[it.design].name}${it.repeat&&!review?' · repetición':''}</small></span>${review?(waiting?`<span class="verdict"><button class="secondary" data-a="askrep" data-v="${p.uid}">Repetir</button><button class="primary" data-a="ok" data-v="${p.uid}">Aprobar</button></span>`:`<span class="pill ${p.redo?'aviso':'bien'}">${p.redo?'Va a repetirse':'Aprobada'}</span>`):''}</li>`}).join('')}</ul></section>`).join('')}</div>`}
+  return `<li><span class="pos">${p.pos}</span><span class="what"><b>${esc(it.name)}</b><small>${it.design} ${D[it.design].name}${szTag(it)}${it.repeat&&!review?' · repetición':''}</small></span>${review?(waiting?`<span class="verdict"><button class="secondary" data-a="askrep" data-v="${p.uid}">Repetir</button><button class="primary" data-a="ok" data-v="${p.uid}">Aprobar</button></span>`:`<span class="pill ${p.redo?'aviso':'bien'}">${p.redo?'Va a repetirse':'Aprobada'}</span>`):''}</li>`}).join('')}</ul></section>`).join('')}</div>`}
 function plateCard(pl){const step={armada:0,cortando:1,revision:2}[pl.state],cutting=S.plates.some(p=>p.state==='cortando');
  const act={
   armada:`<p class="muted">${pl.dl?'Ábrelo en LightBurn y revisa medidas y capas antes de cortar.':'Descarga el archivo y ábrelo en LightBurn.'}</p>
@@ -171,7 +206,8 @@ function orderList(){const q=fold(query.trim()),hit=o=>!q||fold([o.folio,o.clien
  const L=S.orders.filter(o=>hit(o)&&(q||FILTERS[filter][1](ostate(o))));if(filter!=='listos'||q)L.reverse();
  if(!L.length)return empty(q?'Sin resultados':filter==='listos'?'Nada listo todavía':'Sin pedidos aquí',q?'Busca por turno, cliente o nombre grabado.':filter==='listos'?'Un pedido aparece aquí cuando apruebas todas sus piezas.':'Cambia de filtro para ver otros pedidos.');
  return `<div class="cards">${L.map(o=>{const s=ostate(o),label={pend:'En espera',prep:'En placa',cut:'En el láser o en revisión',ok:'Aprobada',delivered:'Entregada'};
-  return `<article class="panel ordercard" data-state="${s}"><header><span class="folio">${o.folio}</span><span class="who">${esc(o.client)}</span>${pill(s)}</header><ul class="lines">${o.items.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${it.design} ${D[it.design].name}</small></span><small class="state">${o.cancelled?'':label[it.st]+(it.plate&&(it.st==='prep'||it.st==='cut')?' · placa '+it.plate:'')}${it.repeat?' · repetición: '+esc(it.repeat):''}</small></li>`).join('')}</ul>
+  return `<article class="panel ordercard" data-state="${s}"><header><span class="folio">${o.folio}</span><span class="who">${esc(o.client)}</span>${pill(s)}</header><ul class="lines">${o.items.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${it.design} ${D[it.design].name}${szTag(it)}</small></span><small class="state">${o.cancelled?'':label[it.st]+(it.plate&&(it.st==='prep'||it.st==='cut')?' · placa '+it.plate:'')}${it.repeat?' · repetición: '+esc(it.repeat):''}</small></li>`).join('')}</ul>
+  ${orderTotal(o)!==null?`<p class="ordertotal"><span>Total</span><b>${money(orderTotal(o))}</b></p>`:''}
   ${s==='Listo'?`<button class="primary wide" data-a="askdeliver" data-v="${o.folio}">Entregar</button>`:''}${s==='Pendiente'?`<button class="link" data-a="askcancel" data-v="${o.folio}">Cancelar pedido</button>`:''}</article>`}).join('')}</div>`}
 function vCola(){return `<div class="toolbar"><input type="search" id="q" value="${esc(query)}" placeholder="Buscar turno, cliente o nombre" aria-label="Buscar pedido" autocomplete="off">
  <div class="segment" role="group" aria-label="Filtro">${Object.entries(FILTERS).map(([k,[l,f]])=>`<button data-a="filter" data-v="${k}" aria-pressed="${filter===k}">${l} <span>${S.orders.filter(o=>f(ostate(o))).length}</span></button>`).join('')}</div></div><div id="olist">${orderList()}</div>`}
@@ -181,12 +217,26 @@ function vTurnos(){const g=(st,none)=>{const L=S.orders.filter(o=>st.includes(os
  return `<div class="board"><header class="board-top"><span class="board-brand"><span class="mark" aria-hidden="true"></span>Filament Studio</span><div class="board-tools"><button class="ghost-light" data-a="fs">Pantalla completa</button><button class="ghost-light exit" data-a="tab" data-v="cola">Salir</button></div></header>
  <section class="board-ready"><h2>Listo para recoger</h2><div class="nums">${g(['Listo'],'Aún no hay pedidos listos')}</div></section>
  <div class="board-cols"><section><h2>En preparación</h2><div class="nums mid">${g(['Preparando','En corte'],'Ninguno por ahora')}</div></section><section class="wait"><h2>En espera</h2><div class="nums mid">${g(['Pendiente'],'Nadie esperando')}</div></section></div>
- <p class="eta">Un pedido nuevo de 1 pieza estaría listo en aprox. <b>${waitText(toCut()+1).slice(2)}</b></p></div>`}
+ <p class="eta">Un pedido nuevo de 1 pieza estaría listo en aprox. <b>${waitText(queueMin()+pieceMin()).slice(2)}</b></p></div>`}
 const backupAge=()=>S.lastBackup?Math.round((Date.now()-S.lastBackup)/60000):null;
+const nf=(k,l,hint,attrs='')=>`<label class="field">${l}<input type="number" inputmode="decimal" data-pr="${k}" value="${PR()[k]||''}" ${attrs}>${hint?`<small>${hint}</small>`:''}</label>`;
+function sizesCard(){const L=sizes();return `<section class="card"><h2>Tamaños</h2><p class="muted">Los diseños miden unos ${BASE_CM} cm de ancho. Otro tamaño escala toda la pieza, nombre incluido.</p>
+ ${L.map((z,i)=>`<div class="sizerow"><input type="text" aria-label="Nombre del tamaño ${i+1}" data-sz="n" data-i="${i}" value="${esc(z.n)}" maxlength="16"><input type="number" aria-label="Centímetros del tamaño ${i+1}" inputmode="decimal" data-sz="cm" data-i="${i}" value="${z.cm}" min="5" max="40" step="0.5"><span class="unit">cm</span><button class="icon" data-a="rmsize" data-v="${i}" aria-label="Quitar tamaño ${esc(z.n)}" ${L.length<2?'disabled':''}>✕</button>${z.cm<MIN_CM?`<p class="alert wide-row">Con ${z.cm} cm las paredes de varios diseños quedan menores de 2 mm y pueden romperse.</p>`:''}</div>`).join('')}
+ ${L.length<5?'<button class="secondary" data-a="addsize">Agregar tamaño</button>':''}</section>`}
+function priceDemo(){if(!laserOK())return '<p class="alert">Escribe velocidad y paso para ver un ejemplo con tus números.</p>';
+ return `<p class="muted demo-t">Ejemplo con D15 y el nombre “Darien”</p><table class="demo">${sizes().map(z=>{const k=dk('D15',z.cm),t=textGeom('Darien','fredoka',k),q=quote('D15',z.cm,t.error?null:t.mp);return `<tr><td>${esc(z.n)} · ${z.cm} cm</td><td>corte ${q.cut.toFixed(1)} min</td><td>grabado ${q.eng.toFixed(1)} min</td><td><b>${priced()?money(q.price):'—'}</b></td></tr>`}).join('')}</table>`}
+function priceCard(){return `<section class="card"><h2>Precio</h2><p class="muted">La app calcula el tiempo de láser de cada pieza con estos datos y muestra el precio mientras se arma el pedido. Las velocidades van en mm/s; si LightBurn las muestra en mm/min, divide entre 60.</p>
+ <div class="fields">${nf('perMin','Precio por minuto de láser ($)','','min="0" step="0.5"')}${nf('material','Material por pieza de '+BASE_CM+' cm ($)','Se escala con el área del tamaño.','min="0"')}</div>
+ <h3 class="subh">Corte</h3><div class="fields">${nf('cutSpeed','Velocidad (mm/s)','','min="0"')}${nf('cutPasses','Pasadas','','min="1" max="10" step="1"')}</div>
+ <h3 class="subh">Grabado del nombre</h3><div class="fields">${nf('engSpeed','Velocidad (mm/s)','','min="0"')}${nf('engStep','Paso (mm)','Intervalo entre líneas.','min="0" step="0.01"')}</div>
+ <h3 class="subh">Total</h3><div class="fields">${nf('margin','Margen o ganancia (%)','','min="0" max="1000"')}${nf('round','Redondear hacia arriba a múltiplos de ($)','0 para no redondear.','min="0"')}</div>
+ ${priceDemo()}</section>`}
 function vAjustes(){const m=backupAge();return `<div class="settings">
  <section class="card"><h2>Respaldo</h2><p class="muted">Los pedidos se guardan solo en este navegador. ${m===null?'Aún no has descargado un respaldo.':m<1?'Respaldo descargado hace un momento.':`Último respaldo hace ${m<60?m+' min':Math.floor(m/60)+' h'}.`}</p><button class="primary" data-a="backup">Descargar respaldo</button>
  <label class="field" for="restore">Restaurar un respaldo</label><input type="file" id="restore" accept=".json"></section>
- <section class="card"><h2>Espera estimada</h2><label class="field">Minutos por pieza<input type="number" inputmode="decimal" data-cfg="pieceMin" min="1" max="60" value="${pieceMin()}"></label><p class="muted">Solo es un cálculo: piezas por cortar × estos minutos. Cronometra una placa llena y ajústalo (por ejemplo, 15 min entre 6 piezas son unos 3).</p></section>
+ ${sizesCard()}
+ ${priceCard()}
+ <section class="card"><h2>Espera estimada</h2><label class="field">Minutos por pieza (si aún no hay velocidades)<input type="number" inputmode="decimal" data-cfg="pieceMin" min="1" max="60" value="${pieceMin()}"></label><p class="muted">Con las velocidades del apartado Precio, la espera usa el tiempo real de láser de cada pieza. Este número solo se usa como respaldo.</p></section>
  <section class="card"><h2>Área de la máquina (mm)</h2><div class="fields">${[['w','Ancho'],['h','Alto'],['margin','Margen'],['gap','Separación']].map(([k,l])=>`<label class="field">${l}<input type="number" inputmode="decimal" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div><p class="muted">Las placas ya creadas no cambian.</p></section>
  <section class="card"><h2>Empezar de cero</h2><p class="muted">Borra todos los pedidos y placas de este navegador.</p><button class="danger" data-a="askreset">Borrar todo</button></section></div>`}
 
@@ -224,13 +274,15 @@ const A={
  tab:v=>{if(v!==tab)window.scrollTo(0,0);tab=v},close:()=>closeDlg(),
  cat:v=>{cat=v;if($('cat')){$('cat').scrollTop=0;$('cat').scrollLeft=0}},
  step:v=>{if(!canGo(v))return;draft.step=v;window.scrollTo(0,0)},
- design:v=>{draft.design=v;draft.picked=true;draft.ok=false;draft.step='nombre';window.scrollTo(0,0)},font:v=>{draft.font=v;draft.ok=false},
+ design:v=>{draft.design=v;draft.picked=true;draft.ok=false;draft.step='nombre';window.scrollTo(0,0)},font:v=>{draft.font=v;draft.ok=false},size:v=>{draft.size=+v},
+ addsize:()=>{ensureSizes();if(S.cfg.sizes.length<5)S.cfg.sizes.push({n:'Tamaño '+(S.cfg.sizes.length+1),cm:Math.max(...S.cfg.sizes.map(z=>z.cm))+2})},
+ rmsize:v=>{ensureSizes();if(S.cfg.sizes.length>1)S.cfg.sizes.splice(+v,1)},
  another:()=>{draft.picked=false;draft.ok=false;draft.step='diseno';window.scrollTo(0,0)},
  dropname:()=>{draft.name='';draft.ok=false},
  fs:()=>{try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}catch(e){}},
  rm:v=>{draft.items.splice(+v,1);if(!draft.items.length){draft.picked=false;draft.step='diseno'}},
- add:()=>{const name=draft.name.trim().replace(/\s+/g,' ');if(!draft.ok||!name||textGeom(name,draft.font,draft.design).error)return;draft.items.push({design:draft.design,font:draft.font,name});draft.name='';draft.ok=false;draft.step='resumen';window.scrollTo(0,0);toast(`${name} agregado al pedido`)},
- confirm:()=>{const client=draft.client.trim();if(!client||!draft.items.length||draft.name.trim())return;const sig=L=>JSON.stringify(L.map(i=>[i.design,i.name]));
+ add:()=>{const name=draft.name.trim().replace(/\s+/g,' '),cm=curCm(),key=dk(draft.design,cm),t=name?textGeom(name,draft.font,key):{error:1};if(!draft.ok||!name||t.error||!fitsPlate(key))return;const q=quote(draft.design,cm,t.mp);draft.items.push({design:draft.design,font:draft.font,name,size:cm,min:q?+q.min.toFixed(3):undefined,price:q&&priced()?q.price:null});draft.name='';draft.ok=false;draft.step='resumen';window.scrollTo(0,0);toast(`${name} agregado al pedido`)},
+ confirm:()=>{const client=draft.client.trim();if(!client||!draft.items.length||draft.name.trim())return;const sig=L=>JSON.stringify(L.map(i=>[i.design,i.name,i.size||0]));
   if(S.orders.some(o=>!o.cancelled&&ostate(o)!=='Entregado'&&o.client.toLowerCase()===client.toLowerCase()&&sig(o.items)===sig(draft.items)))
    ask({title:'¿Pedido repetido?',body:`<p>${esc(client)} ya tiene un pedido igual sin entregar.</p>`,action:'confirmdup',label:'Sí, es uno nuevo'});else createOrder()},
  confirmdup:()=>{closeDlg();createOrder()},
@@ -248,7 +300,7 @@ const A={
  askrep:v=>{const{it,o}=find(v);ask({title:`Repetir “${esc(it.name)}”`,body:`<p>${o.folio} · ${esc(o.client)}. ¿Qué pasó? Volverá primero en la fila.</p>`,extra:`<button class="secondary" data-a="rep" data-v="${v}|error">Tiene un error</button>`,action:'rep',value:v+'|rota',label:'Se rompió'})},
  rep:v=>{closeDlg();const[u,why]=v.split('|'),it=find(u).it,pl=plate(it.plate);it.st='pend';it.repeat=why;pl.placed.find(p=>p.uid===u).redo=true;delete it.plate;closeIfDone(pl)},
  filter:v=>{filter=v;query=''},
- askdeliver:v=>{const o=orderOf(v);ask({title:'Entregar pedido',body:`<p class="folio-hero">${o.folio}</p><p class="center"><b>${esc(o.client)}</b></p><ul class="lines">${o.items.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name}</small></span></li>`).join('')}</ul><p class="muted">Confirma turno, nombre y piezas con el cliente.</p>`,action:'deliver',value:v,label:'Entregado'})},
+ askdeliver:v=>{const o=orderOf(v);ask({title:'Entregar pedido',body:`<p class="folio-hero">${o.folio}</p><p class="center"><b>${esc(o.client)}</b></p><ul class="lines">${o.items.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name}${szTag(it)}</small></span>${hasPrice(it)?`<span class="lp">${money(it.price)}</span>`:''}</li>`).join('')}</ul>${orderTotal(o)!==null?`<p class="center total-big dark">Cobrar <b>${money(orderTotal(o))}</b></p>`:''}<p class="muted">Confirma turno, nombre y piezas con el cliente.</p>`,action:'deliver',value:v,label:'Entregado'})},
  deliver:v=>{closeDlg();const o=orderOf(v);if(ostate(o)!=='Listo')return;o.items.forEach(i=>i.st='delivered');query='';toast(`${v} entregado`)},
  askcancel:v=>ask({title:`Cancelar ${v}`,body:`<p>Se cancelará el pedido de ${esc(orderOf(v).client)}.</p>`,action:'cancel',value:v,label:'Cancelar pedido',danger:true}),
  cancel:v=>{closeDlg();const o=orderOf(v);if(ostate(o)==='Pendiente')o.cancelled=true},
@@ -265,6 +317,9 @@ document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='okk'){draft.ok=t.checked;preview()}
  if(t.id==='q'){query=t.value;$('olist').innerHTML=orderList()}});
 document.addEventListener('change',e=>{const t=e.target;
+ if(t.dataset.sz!==undefined){ensureSizes();const i=+t.dataset.i,z=S.cfg.sizes[i];if(z){if(t.dataset.sz==='n'){if(t.value.trim())z.n=t.value.trim().slice(0,16)}
+   else{const v=+t.value;if(v>=5&&v<=40&&!S.cfg.sizes.some((o,j)=>j!==i&&o.cm===v))z.cm=v}}save();render()}
+ if(t.dataset.pr){S.cfg.price=S.cfg.price||{};const k=t.dataset.pr,v=t.value===''?0:+t.value,lim={cutPasses:[1,10],margin:[0,1000]}[k]||[0,100000];if(v>=lim[0]&&v<=lim[1])S.cfg.price[k]=v;save();render()}
  if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value;if(t.value!==''&&v>=0&&(k==='margin'||k==='gap'||(k==='pieceMin'&&v>0&&v<=60)||(k!=='pieceMin'&&v>=100))){S.cfg[k]=v;save()}render()}
  if(t.id==='restore'&&t.files[0])t.files[0].text().then(x=>{try{const n=JSON.parse(x);if(!Array.isArray(n.orders)||!n.cfg)throw 0;
    ask({title:'¿Restaurar este respaldo?',body:`<p>Tiene ${plural(n.orders.length,'pedido','pedidos')}. Reemplazará lo que hay ahora.</p>`,action:'dorestore',label:'Restaurar'});restoring=n}catch(err){toast('Ese archivo no es un respaldo válido')}t.value=''})});
