@@ -83,6 +83,7 @@ def main():
                 revisa(not agrega(*pieza), f'no dejó agregar {pieza}')
             pg.click('#confirm')
             revisa('T-0' in pg.inner_text('#dlg'), 'no mostró el turno')
+            revisa('Listo en aprox.' in pg.inner_text('#dlg'), 'no mostró la espera estimada')
             acepta()
 
         def descarga(selector):

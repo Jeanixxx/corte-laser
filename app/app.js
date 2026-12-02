@@ -2,9 +2,9 @@
 const D=Object.fromEntries(DATA.designs.map(d=>[d.id,d]));
 const FONTS={fredoka:'Gordita',pacifico:'Redonda',lobster:'Clásica'};
 const MINX=5, KEY='laserqueue-v1', COL=['#b51f2a','#1f5f9f','#1d7a4c','#8a4a9e','#a86a08','#3d4a55'];
-const blank=()=>({next:1,plateNext:1,orders:[],plates:[],cfg:{w:300,h:300,margin:5,gap:4}});
+const blank=()=>({next:1,plateNext:1,orders:[],plates:[],cfg:{w:300,h:300,margin:5,gap:4,pieceMin:3}});
 const newDraft=(font='fredoka')=>({items:[],design:'D01',font,name:'',client:'',ok:false});
-let S=blank(),storageOK=true,tab='pedido',draft=newDraft(),sel=null,cat='Todos',filter='listos',query='';
+let focusCl=false,S=blank(),storageOK=true,tab='pedido',draft=newDraft(),sel=null,cat='Todos',filter='listos',query='';
 function load(){try{const t=localStorage.getItem(KEY);if(t)S=JSON.parse(t)}catch(e){storageOK=false}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){storageOK=false}}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -82,18 +82,22 @@ const orderOf=f=>S.orders.find(o=>o.folio===f);
 const plate=n=>S.plates.find(p=>p.n==n);
 const pending=()=>items().filter(x=>!x.o.cancelled&&x.it.st==='pend').sort((a,b)=>(b.it.repeat?1:0)-(a.it.repeat?1:0)||a.o.n-b.o.n);
 const toCut=()=>items().filter(x=>!x.o.cancelled&&['pend','prep','cut'].includes(x.it.st)).length;
+/* espera estimada: piezas por cortar x minutos por pieza (se ajusta en Ajustes), redondeada hacia arriba de 5 en 5 */
+const pieceMin=()=>S.cfg.pieceMin>0?S.cfg.pieceMin:3;
+function waitText(n){const m=Math.max(5,Math.ceil(n*pieceMin()/5)*5),h=Math.floor(m/60),r=m%60;return '≈ '+(h?h+' h'+(r?' '+r+' min':''):m+' min')}
 const mini=(it,cls='mini')=>`<span class="${cls}">${thumb(it.design,textGeom(it.name,it.font,it.design).mp)}</span>`;
 let toastTimer=0;
 function toast(text){const el=$('toast');el.textContent=text;el.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),2800)}
-function ask({title,body='',action,value='',label,danger=false,extra='',cancel='Volver'}){const d=$('dlg');
- d.innerHTML=`<h2 id="dlgtitle">${title}</h2>${body}<div class="actions">${cancel?`<button class="ghost" data-a="close">${cancel}</button>`:''}${extra}${action?`<button class="${danger?'danger':'primary'}" data-a="${action}" data-v="${value}" id="dlgok">${label}</button>`:''}</div>`;
+function ask({title,body='',action,value='',label,danger=false,extra='',cancel='Volver',cls=''}){const d=$('dlg');
+ d.className=cls;d.innerHTML=`<h2 id="dlgtitle">${title}</h2>${body}<div class="actions">${cancel?`<button class="ghost" data-a="close">${cancel}</button>`:''}${extra}${action?`<button class="${danger?'danger':'primary'}" data-a="${action}" data-v="${value}" id="dlgok">${label}</button>`:''}</div>`;
  if(!d.open)d.showModal()}
 const closeDlg=()=>{if($('dlg').open)$('dlg').close()};
 const empty=(title,text,button='')=>`<div class="empty"><h2>${title}</h2><p>${text}</p>${button}</div>`;
 
 /* ---------- nuevo pedido ---------- */
 function vPedido(){const list=DATA.designs.filter(d=>CATS[cat](d.old));
-return `<div class="order">
+return `<div class="whobar"><label class="field" for="cl">¿Quién recoge?</label><input type="text" id="cl" maxlength="30" value="${esc(draft.client)}" autocomplete="off" autocapitalize="words" placeholder="Nombre del cliente"></div>
+<div class="order">
 <section class="catalog" aria-label="Diseños">
  <div class="chips" role="group" aria-label="Categoría">${Object.keys(CATS).map(c=>`<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${cat===c}">${c}</button>`).join('')}</div>
  <div class="grid" id="cat">${list.map(d=>`<button class="tile" data-a="design" data-v="${d.id}" aria-pressed="${draft.design===d.id}" title="${d.id} ${d.name}">${thumb(d.id)}<span><b>${d.id}</b> ${d.name}</span></button>`).join('')}</div>
@@ -110,20 +114,20 @@ return `<div class="order">
  <section class="panel" id="cart">
   <h2>Pedido ${draft.items.length?`<span class="count">${draft.items.length}</span>`:''}</h2>
   ${draft.items.length?`<ul class="lines">${draft.items.map((it,i)=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name} · ${FONTS[it.font]}</small></span><button class="icon" data-a="rm" data-v="${i}" aria-label="Quitar ${esc(it.name)}">✕</button></li>`).join('')}</ul>`:'<p class="muted">Agrega una o varias piezas.</p>'}
-  <label class="field" for="cl">¿Quién recoge?</label>
-  <input type="text" id="cl" maxlength="30" value="${esc(draft.client)}" autocomplete="off" autocapitalize="words" placeholder="Nombre del cliente">
   <button class="primary wide" id="confirm" data-a="confirm">Dar turno</button>
   <p class="hint" id="why" role="status"></p>
  </section>
-</aside></div>`}
+</aside></div>
+${draft.items.length?`<div class="dock"><span><b>${plural(draft.items.length,'pieza','piezas')}</b> en el pedido</span><button class="primary" data-a="gocart">Dar turno</button></div>`:''}`}
 function preview(){const el=$('prev');if(!el)return;const name=draft.name.trim().replace(/\s+/g,' '),t=name?textGeom(name,draft.font,draft.design):{};
  el.innerHTML=`<div class="stage">${thumb(draft.design,t.mp)}</div><p class="stage-name"><b>${draft.design}</b> ${D[draft.design].name}${t.lines>1?' · nombre en dos líneas':''}</p>${t.error?`<p class="alert" role="alert">${esc(t.error)}</p>`:''}`;
  $('add').disabled=!name||!!t.error||!draft.ok;ready()}
-function ready(){const why=!draft.items.length?'Primero agrega al menos una pieza.':draft.name.trim()?'Hay un nombre sin agregar. Agrégalo o bórralo.':!draft.client.trim()?'Escribe quién recoge.':'';
- $('confirm').disabled=!!why;const ahead=toCut();$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido.`:'No hay piezas antes en la fila.')}
+function ready(){const why=!draft.client.trim()?'Escribe quién recoge.':!draft.items.length?'Primero agrega al menos una pieza.':draft.name.trim()?'Hay un nombre sin agregar. Agrégalo o bórralo.':'';
+ $('confirm').disabled=!!why;const ahead=toCut();$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido. Espera ${waitText(ahead+draft.items.length)}.`:`No hay piezas antes en la fila. Espera ${waitText(draft.items.length)}.`)}
 function createOrder(){const client=draft.client.trim(),ahead=toCut(),n=S.next++,folio='T-'+String(n).padStart(3,'0');
- S.orders.push({n,folio,client,items:draft.items.map((it,i)=>({...it,uid:folio+'-'+(i+1),st:'pend'}))});const count=draft.items.length;draft=newDraft(draft.font);
- ask({title:'Turno asignado',body:`<p class="folio-hero">${folio}</p><p class="center"><b>${esc(client)}</b> · ${plural(count,'pieza','piezas')}<br><span class="muted">${ahead?`${plural(ahead,'pieza','piezas')} antes en la fila`:'Es el siguiente en la fila'}</span></p>`,action:'close',label:'Siguiente cliente',cancel:''})}
+ const mine=draft.items;S.orders.push({n,folio,client,items:mine.map((it,i)=>({...it,uid:folio+'-'+(i+1),st:'pend'}))});const count=mine.length;draft=newDraft(draft.font);
+ /* pantalla pensada para mostrársela al cliente: turno grande, sus piezas y la espera */
+ ask({title:'Tu turno',cls:'ticketdlg',body:`<p class="folio-hero">${folio}</p><p class="center who-big">${esc(client)}</p><ul class="lines">${mine.map(it=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name}</small></span></li>`).join('')}</ul><p class="center wait-big">Listo en aprox. <b>${waitText(ahead+count).slice(2)}</b></p><p class="center muted">${ahead?`${plural(ahead,'pieza','piezas')} antes en la fila.`:'Eres el siguiente en la fila.'} Es un estimado: el corte puede tardar más.</p>`,action:'close',label:'Siguiente cliente',cancel:''})}
 
 /* ---------- cortar ---------- */
 function selection(){const folios=[...new Set(pending().map(x=>x.o.folio))];if(sel===null)return folios.slice(0,3);return sel.filter(f=>folios.includes(f))}
@@ -163,12 +167,13 @@ function vCola(){return `<div class="toolbar"><input type="search" id="q" value=
 
 /* ---------- turnos y ajustes ---------- */
 function vTurnos(){const g=s=>S.orders.filter(o=>s.includes(ostate(o))).map(o=>`<span>${o.folio}</span>`).join('')||'<i>—</i>';
- return `<div class="board"><button data-a="tab" data-v="cola" class="exit">Salir</button><section class="ready"><h2>Listo para recoger</h2><div>${g(['Listo'])}</div></section><section><h2>En preparación</h2><div>${g(['Preparando','En corte'])}</div></section><section class="wait"><h2>En espera</h2><div>${g(['Pendiente'])}</div></section></div>`}
+ return `<div class="board"><button data-a="tab" data-v="cola" class="exit">Salir</button><p class="eta">Un pedido nuevo de 1 pieza estaría listo en aprox. <b>${waitText(toCut()+1).slice(2)}</b></p><section class="ready"><h2>Listo para recoger</h2><div>${g(['Listo'])}</div></section><section><h2>En preparación</h2><div>${g(['Preparando','En corte'])}</div></section><section class="wait"><h2>En espera</h2><div>${g(['Pendiente'])}</div></section></div>`}
 const backupAge=()=>S.lastBackup?Math.round((Date.now()-S.lastBackup)/60000):null;
 function vAjustes(){const m=backupAge();return `<div class="settings">
  <section class="panel"><h2>Respaldo</h2><p class="muted">Los pedidos se guardan solo en este navegador. ${m===null?'Aún no has descargado un respaldo.':m<1?'Respaldo descargado hace un momento.':`Último respaldo hace ${m<60?m+' min':Math.floor(m/60)+' h'}.`}</p><button class="primary" data-a="backup">Descargar respaldo</button>
  <label class="field" for="restore">Restaurar un respaldo</label><input type="file" id="restore" accept=".json"></section>
  <section class="panel"><h2>Área de la máquina (mm)</h2><div class="fields">${[['w','Ancho'],['h','Alto'],['margin','Margen'],['gap','Separación']].map(([k,l])=>`<label class="field">${l}<input type="number" inputmode="decimal" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div><p class="muted">Las placas ya creadas no cambian.</p></section>
+ <section class="panel"><h2>Espera estimada</h2><label class="field">Minutos por pieza<input type="number" inputmode="decimal" data-cfg="pieceMin" min="1" max="60" value="${pieceMin()}"></label><p class="muted">Solo es un cálculo: piezas por cortar × estos minutos. Cronometra una placa llena y ajústalo (por ejemplo, 15 min entre 6 piezas son unos 3).</p></section>
  <section class="panel"><h2>Empezar de cero</h2><p class="muted">Borra todos los pedidos y placas de este navegador.</p><button class="danger" data-a="askreset">Borrar todo</button></section></div>`}
 
 /* ---------- pintado ---------- */
@@ -180,6 +185,7 @@ function render(){const f=document.activeElement,key=f&&f.dataset&&f.dataset.a?`
  document.body.dataset.tab=tab;renderNav();
  $('view').innerHTML=`<h1 class="sr">${TITLES[tab]}</h1>`+{pedido:vPedido,placas:vPlacas,cola:vCola,turnos:vTurnos,ajustes:vAjustes}[tab]();
  if(sc&&$('cat')){$('cat').scrollTop=sc[0];$('cat').scrollLeft=sc[1]}preview();
+ if(focusCl&&$('cl')){focusCl=false;$('cl').focus();$('cl').scrollIntoView({block:'center'})}
  if(key&&!$('dlg').open){const el=document.querySelector(key);if(el)el.focus({preventScroll:true})}
  $('storewarn').innerHTML=storageOK?'':'<p class="alert"><b>Este navegador no está guardando los pedidos.</b> Descarga un respaldo y anota los turnos en papel.</p>'}
 
@@ -197,6 +203,9 @@ const A={
   if(S.orders.some(o=>!o.cancelled&&ostate(o)!=='Entregado'&&o.client.toLowerCase()===client.toLowerCase()&&sig(o.items)===sig(draft.items)))
    ask({title:'¿Pedido repetido?',body:`<p>${esc(client)} ya tiene un pedido igual sin entregar.</p>`,action:'confirmdup',label:'Sí, es uno nuevo'});else createOrder()},
  confirmdup:()=>{closeDlg();createOrder()},
+ /* barra fija del celular: si falta el cliente, lleva al campo; si no, da el turno */
+ gocart:()=>{if(!draft.client.trim()){focusCl=true;toast('Escribe quién recoge');return}
+  if(draft.name.trim()){toast('Hay un nombre sin agregar. Agrégalo o bórralo.');return}A.confirm()},
  pick:v=>{const c=selection();sel=c.includes(v)?c.filter(f=>f!==v):[...c,v].slice(0,3)},
  mkplate:()=>{const chosen=selection(),R=pack(pending().filter(x=>chosen.includes(x.o.folio)));if(!R.placed.length)return;const pl={n:S.plateNext++,state:'armada',w:S.cfg.w,h:S.cfg.h,placed:R.placed};S.plates.push(pl);for(const p of R.placed){const it=find(p.uid).it;it.st='prep';it.plate=pl.n}sel=null;window.scrollTo(0,0);toast(`Placa ${pl.n} creada`)},
  undo:v=>{const pl=plate(v);for(const p of pl.placed){const it=find(p.uid).it;it.st='pend';delete it.plate}S.plates=S.plates.filter(p=>p!==pl)},
@@ -225,7 +234,7 @@ document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='okk'){draft.ok=t.checked;preview()}
  if(t.id==='q'){query=t.value;$('olist').innerHTML=orderList()}});
 document.addEventListener('change',e=>{const t=e.target;
- if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value;if(t.value!==''&&v>=0&&(k==='margin'||k==='gap'||v>=100)){S.cfg[k]=v;save()}render()}
+ if(t.dataset.cfg){const k=t.dataset.cfg,v=+t.value;if(t.value!==''&&v>=0&&(k==='margin'||k==='gap'||(k==='pieceMin'&&v>0&&v<=60)||(k!=='pieceMin'&&v>=100))){S.cfg[k]=v;save()}render()}
  if(t.id==='restore'&&t.files[0])t.files[0].text().then(x=>{try{const n=JSON.parse(x);if(!Array.isArray(n.orders)||!n.cfg)throw 0;
    ask({title:'¿Restaurar este respaldo?',body:`<p>Tiene ${plural(n.orders.length,'pedido','pedidos')}. Reemplazará lo que hay ahora.</p>`,action:'dorestore',label:'Restaurar'});restoring=n}catch(err){toast('Ese archivo no es un respaldo válido')}t.value=''})});
 let restoring=null;
