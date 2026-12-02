@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
-<meta name="theme-color" content="#26211f">
+<meta name="theme-color" content="#1f4d3a">
 <title>LaserQueue: pedidos y placas</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icono-192.png">
@@ -12,9 +12,12 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<nav id="nav"></nav>
+<div id="update" hidden><span>Hay una versión nueva de la app.</span><button class="secondary" id="update-btn">Actualizar ahora</button></div>
+<nav id="nav" class="top" aria-label="Secciones"></nav>
 <main><div id="storewarn"></div><section id="view"></section></main>
 <p id="offline" role="status"></p>
+<dialog id="dlg" aria-labelledby="dlgtitle"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <noscript>Esta app necesita JavaScript.</noscript>
 <script src="vendor/polygon-clipping.umd.min.js"></script>
 <script src="data.js"></script>

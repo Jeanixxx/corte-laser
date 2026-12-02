@@ -4,12 +4,13 @@ Esferas de navidad personalizadas para corte láser (MDF 3 mm) y **LaserQueue**,
 
 App publicada: https://jeanixxx.github.io/corte-laser/ (disponible cuando GitHub Pages esté activado).
 
-## Qué hace
+## Cómo se usa
 
-- **Pedido del cliente:** una o varias piezas por turno, con 24 diseños (D01–D24) y 3 letras.
-- **Placas de corte:** junta hasta 3 clientes, acomoda por silueta y muestra un mapa de colores con el dueño de cada pieza.
-- **SVG de corte:** rojo = cortar, negro = grabar. El mapa se descarga aparte y no se corta.
-- **Pedidos y turnos:** revisión antes de "Listo", repeticiones, respaldo y pantalla pública sin nombres.
+- **Pedido:** elige el diseño, escribe el nombre, confírmalo con el cliente y da el turno (24 diseños, 3 letras, una o varias piezas).
+- **Cortar:** junta hasta 3 clientes en una placa y sigue los pasos Preparar, Cortar y Revisar. El mapa muestra de quién es cada pieza. En el SVG, rojo = cortar y negro = grabar.
+- **Entregar:** busca por turno, cliente o nombre y confirma la entrega.
+- **Turnos:** pantalla para el público, sin nombres.
+- **Ajustes:** respaldo, área de la máquina y borrar todo.
 
 ## Activar la publicación (una sola vez)
 
@@ -24,7 +25,7 @@ Después, cada cambio que llegue a `main` se prueba y, si pasa, se publica solo.
 1. Abre la app en la laptop **con internet** y espera el aviso "App guardada: ya puede abrirse sin internet".
 2. Instálala desde el menú de Chrome o Edge (opcional) y prueba abrirla con el Wi-Fi apagado.
 3. Usa **un solo dispositivo y navegador**. Los pedidos no se sincronizan entre equipos.
-4. En **Pedidos → Respaldo**, descarga una copia seguido. Borrar los datos del navegador borra los pedidos.
+4. En **Ajustes → Respaldo**, descarga una copia seguido. Un punto naranja avisa cuando conviene hacerlo. Borrar los datos del navegador borra los pedidos.
 
 La página publicada es visible para cualquiera que tenga el enlace. Los pedidos se guardan solo en el navegador de cada equipo y no se envían a GitHub. No subas respaldos ni placas con nombres de clientes.
 
