@@ -4,7 +4,8 @@
 const VERSION = 'dev';
 const CACHE = 'laserqueue-' + VERSION;
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'pwa.js', 'manifest.webmanifest',
-  'vendor/polygon-clipping.umd.min.js', 'fonts/fredoka-latin-600-normal.woff', 'icons/icono-192.png', 'icons/icono-512.png'];
+  'vendor/polygon-clipping.umd.min.js', 'fonts/fredoka-latin-600-normal.woff', 'icons/icono-192.png', 'icons/icono-512.png',
+  'img/logo.webp', 'img/mark.webp'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
