@@ -175,7 +175,7 @@ function vAjustes(){const m=backupAge();return `<div class="settings">
 const TITLES={pedido:'Nuevo pedido',placas:'Cortar',cola:'Entregar',turnos:'Pantalla de turnos',ajustes:'Ajustes'};
 function renderNav(){const ready_=S.orders.filter(o=>ostate(o)==='Listo').length,n=toCut(),old=S.orders.length&&(backupAge()===null||backupAge()>30);
  const b=(k,l,count)=>`<button data-a="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${l}${count?` <span class="count">${count}</span>`:''}</button>`;
- $('nav').innerHTML=`<span class="brand">LaserQueue</span><div class="tabs">${b('pedido','Pedido')}${b('placas','Cortar',n)}${b('cola','Entregar',ready_)}</div><div class="tools">${b('turnos','Turnos')}<button data-a="tab" data-v="ajustes" ${tab==='ajustes'?'aria-current="page"':''}>Ajustes${old?'<span class="dot" title="Conviene descargar un respaldo"></span>':''}</button></div>`}
+ $('nav').innerHTML=`<span class="brand"><b>Filament Studio</b><small>LaserQueue</small></span><div class="tabs">${b('pedido','Pedido')}${b('placas','Cortar',n)}${b('cola','Entregar',ready_)}</div><div class="tools">${b('turnos','Turnos')}<button data-a="tab" data-v="ajustes" ${tab==='ajustes'?'aria-current="page"':''}>Ajustes${old?'<span class="dot" title="Conviene descargar un respaldo"></span>':''}</button></div>`}
 function render(){const f=document.activeElement,key=f&&f.dataset&&f.dataset.a?`[data-a="${f.dataset.a}"]`+(f.dataset.v!==undefined?`[data-v="${CSS.escape(f.dataset.v)}"]`:''):null,sc=$('cat')?[$('cat').scrollTop,$('cat').scrollLeft]:null;
  document.body.dataset.tab=tab;renderNav();
  $('view').innerHTML=`<h1 class="sr">${TITLES[tab]}</h1>`+{pedido:vPedido,placas:vPlacas,cola:vCola,turnos:vTurnos,ajustes:vAjustes}[tab]();
