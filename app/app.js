@@ -3,8 +3,8 @@ const D=Object.fromEntries(DATA.designs.map(d=>[d.id,d]));
 const FONTS={fredoka:'Gordita',pacifico:'Redonda',lobster:'Clásica'};
 const MINX=5, KEY='laserqueue-v1', COL=['#b51f2a','#1f5f9f','#1d7a4c','#8a4a9e','#a86a08','#3d4a55'];
 const blank=()=>({next:1,plateNext:1,orders:[],plates:[],cfg:{w:300,h:300,margin:5,gap:4,pieceMin:3}});
-const newDraft=(font='fredoka')=>({items:[],design:'D01',font,name:'',client:'',ok:false});
-let focusCl=false,S=blank(),storageOK=true,tab='pedido',draft=newDraft(),sel=null,cat='Todos',filter='listos',query='';
+const newDraft=(font='fredoka')=>({items:[],design:'D01',picked:false,step:'cliente',font,name:'',client:'',ok:false});
+let S=blank(),storageOK=true,tab='pedido',draft=newDraft(),sel=null,cat='Todos',filter='listos',query='';
 function load(){try{const t=localStorage.getItem(KEY);if(t)S=JSON.parse(t)}catch(e){storageOK=false}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){storageOK=false}}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -94,36 +94,47 @@ function ask({title,body='',action,value='',label,danger=false,extra='',cancel='
 const closeDlg=()=>{if($('dlg').open)$('dlg').close()};
 const empty=(title,text,button='')=>`<div class="empty"><h2>${title}</h2><p>${text}</p>${button}</div>`;
 
-/* ---------- nuevo pedido ---------- */
-function vPedido(){const list=DATA.designs.filter(d=>CATS[cat](d.old));
-return `<div class="whobar"><label class="field" for="cl">¿Quién recoge?</label><input type="text" id="cl" maxlength="30" value="${esc(draft.client)}" autocomplete="off" autocapitalize="words" placeholder="Nombre del cliente"></div>
-<div class="order">
-<section class="catalog" aria-label="Diseños">
- <div class="chips" role="group" aria-label="Categoría">${Object.keys(CATS).map(c=>`<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${cat===c}">${c}</button>`).join('')}</div>
- <div class="grid" id="cat">${list.map(d=>`<button class="tile" data-a="design" data-v="${d.id}" aria-pressed="${draft.design===d.id}" title="${d.id} ${d.name}">${thumb(d.id)}<span><b>${d.id}</b> ${d.name}</span></button>`).join('')}</div>
-</section>
-<aside class="ticket">
- <section class="panel">
-  <div id="prev"></div>
-  <label class="field" for="nm">Nombre grabado</label>
-  <input type="text" id="nm" class="big-input" maxlength="24" value="${esc(draft.name)}" autocomplete="off" autocapitalize="words" placeholder="Ej. Darien">
-  <div class="segment" role="group" aria-label="Letra">${Object.entries(FONTS).map(([k,v])=>`<button data-a="font" data-v="${k}" aria-pressed="${draft.font===k}">${v}</button>`).join('')}</div>
-  <label class="check"><input type="checkbox" id="okk" ${draft.ok?'checked':''}><span>El cliente revisó que el nombre está bien escrito</span></label>
-  <button class="secondary wide" id="add" data-a="add">Agregar al pedido</button>
- </section>
- <section class="panel" id="cart">
-  <h2>Pedido ${draft.items.length?`<span class="count">${draft.items.length}</span>`:''}</h2>
-  ${draft.items.length?`<ul class="lines">${draft.items.map((it,i)=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name} · ${FONTS[it.font]}</small></span><button class="icon" data-a="rm" data-v="${i}" aria-label="Quitar ${esc(it.name)}">✕</button></li>`).join('')}</ul>`:'<p class="muted">Agrega una o varias piezas.</p>'}
-  <button class="primary wide" id="confirm" data-a="confirm">Dar turno</button>
-  <p class="hint" id="why" role="status"></p>
- </section>
-</aside></div>
-${draft.items.length?`<div class="dock"><span><b>${plural(draft.items.length,'pieza','piezas')}</b> en el pedido</span><button class="primary" data-a="gocart">Dar turno</button></div>`:''}`}
+/* ---------- nuevo pedido, paso a paso ---------- */
+const STEPS=[['cliente','Cliente'],['diseno','Diseño'],['nombre','Nombre'],['resumen','Pedido']];
+const canGo=k=>k==='cliente'||(k==='diseno'&&!!draft.client.trim())||(k==='nombre'&&!!draft.client.trim()&&draft.picked)||(k==='resumen'&&!!draft.client.trim()&&draft.items.length>0);
+const progress=()=>{const cur=STEPS.findIndex(x=>x[0]===draft.step);
+ return `<ol class="progress" aria-label="Pasos del pedido">${STEPS.map(([k,l],i)=>`<li class="${i<cur?'done':i===cur?'now':''}"><button data-a="step" data-v="${k}" ${i===cur?'aria-current="step"':''} ${canGo(k)?'':'disabled'}><span class="n">${i<cur?'✓':i+1}</span><span class="l">${l}</span></button></li>`).join('')}</ol>`};
+const who=()=>`<button class="link whochip" data-a="step" data-v="cliente">Para <b>${esc(draft.client.trim())}</b> · Cambiar</button>`;
+const queueLine=()=>{const n=toCut();return n?`En la fila hay ${plural(n,'pieza','piezas')} por cortar. Una pieza nueva estaría lista en ${waitText(n+1).slice(2)}.`:'La fila está vacía.'};
+function vPedido(){const st=draft.step;let body='';
+ if(st==='cliente')body=`<section class="card step"><h2>¿Quién recoge el pedido?</h2><p class="muted">Su nombre aparece en el turno y al entregar.</p>
+  <label class="sr" for="cl">Nombre del cliente</label>
+  <input type="text" id="cl" class="big-input" maxlength="30" value="${esc(draft.client)}" autocomplete="off" autocapitalize="words" placeholder="Nombre del cliente">
+  <p class="queue">${queueLine()}</p>
+  <div class="stepbar"><button class="primary" id="next1" data-a="step" data-v="diseno">Elegir diseño</button></div></section>`;
+ else if(st==='diseno'){const list=DATA.designs.filter(d=>CATS[cat](d.old));
+  body=`<section class="card step"><div class="stephead"><div><h2>Elige el diseño</h2><p class="muted">Toca uno para continuar.</p></div>${who()}</div>
+  <div class="chips" role="group" aria-label="Categoría">${Object.keys(CATS).map(c=>`<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${cat===c}">${c}</button>`).join('')}</div>
+  <div class="grid" id="cat">${list.map(d=>`<button class="tile" data-a="design" data-v="${d.id}" aria-pressed="${draft.picked&&draft.design===d.id}" title="${d.id} ${d.name}">${thumb(d.id)}<span><b>${d.id}</b> ${d.name}</span></button>`).join('')}</div></section>`}
+ else if(st==='nombre')body=`<section class="card step"><div class="stephead"><div><h2>Escribe el nombre</h2><p class="muted">Se graba en la pieza. Revísalo con el cliente.</p></div>${who()}</div>
+  <div class="namegrid">
+   <div class="previewbox"><div id="prev"></div><button class="link" data-a="step" data-v="diseno">Cambiar diseño</button></div>
+   <div class="nameform">
+    <label class="field" for="nm">Nombre grabado</label>
+    <input type="text" id="nm" class="big-input" maxlength="24" value="${esc(draft.name)}" autocomplete="off" autocapitalize="words" placeholder="Ej. Darien">
+    <span class="field" id="fontlbl">Letra</span>
+    <div class="segment" role="group" aria-labelledby="fontlbl">${Object.entries(FONTS).map(([k,v])=>`<button data-a="font" data-v="${k}" aria-pressed="${draft.font===k}">${v}</button>`).join('')}</div>
+    <label class="check box"><input type="checkbox" id="okk" ${draft.ok?'checked':''}><span>El cliente revisó que el nombre está bien escrito</span></label>
+    <div class="stepbar"><button class="primary" id="add" data-a="add">Agregar al pedido</button></div>
+   </div></div></section>`;
+ else{const n=draft.items.length,pend=draft.name.trim();
+  body=`<section class="card step"><div class="stephead"><div><h2>Revisa el pedido</h2><p class="muted">${plural(n,'pieza','piezas')} para <b>${esc(draft.client.trim())}</b></p></div><button class="link whochip" data-a="step" data-v="cliente">Cambiar cliente</button></div>
+  ${pend?`<div class="alert" role="alert"><p><b>Hay un nombre sin agregar:</b> “${esc(pend)}”.</p><div class="actions left"><button class="secondary" data-a="step" data-v="nombre">Volver a agregarlo</button><button class="ghost" data-a="dropname">Descartarlo</button></div></div>`:''}
+  <ul class="lines big">${draft.items.map((it,i)=>`<li>${mini(it)}<span><b>${esc(it.name)}</b><small>${D[it.design].name} · ${FONTS[it.font]}</small></span><button class="icon" data-a="rm" data-v="${i}" aria-label="Quitar ${esc(it.name)}">✕</button></li>`).join('')}</ul>
+  <div class="stepbar split"><button class="secondary" data-a="another">Agregar otra pieza</button><button class="primary" id="confirm" data-a="confirm">Dar turno</button></div>
+  <p class="hint" id="why" role="status"></p></section>`}
+ return `<div class="flow">${progress()}${body}</div>`}
 function preview(){const el=$('prev');if(!el)return;const name=draft.name.trim().replace(/\s+/g,' '),t=name?textGeom(name,draft.font,draft.design):{};
  el.innerHTML=`<div class="stage">${thumb(draft.design,t.mp)}</div><p class="stage-name"><b>${draft.design}</b> ${D[draft.design].name}${t.lines>1?' · nombre en dos líneas':''}</p>${t.error?`<p class="alert" role="alert">${esc(t.error)}</p>`:''}`;
- $('add').disabled=!name||!!t.error||!draft.ok;ready()}
-function ready(){const why=!draft.client.trim()?'Escribe quién recoge.':!draft.items.length?'Primero agrega al menos una pieza.':draft.name.trim()?'Hay un nombre sin agregar. Agrégalo o bórralo.':'';
- $('confirm').disabled=!!why;const ahead=toCut();$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido. Espera ${waitText(ahead+draft.items.length)}.`:`No hay piezas antes en la fila. Espera ${waitText(draft.items.length)}.`)}
+ const add=$('add');if(add)add.disabled=!name||!!t.error||!draft.ok}
+function ready(){const n1=$('next1');if(n1)n1.disabled=!draft.client.trim();
+ const cf=$('confirm');if(!cf)return;const pend=draft.name.trim(),why=!draft.client.trim()?'Escribe quién recoge.':!draft.items.length?'Primero agrega al menos una pieza.':pend?'Resuelve el nombre sin agregar.':'';
+ cf.disabled=!!why;const ahead=toCut();$('why').textContent=why||(ahead?`${plural(ahead,'pieza','piezas')} por cortar antes de este pedido. Espera ${waitText(ahead+draft.items.length)}.`:`No hay piezas antes en la fila. Espera ${waitText(draft.items.length)}.`)}
 function createOrder(){const client=draft.client.trim(),ahead=toCut(),n=S.next++,folio='T-'+String(n).padStart(3,'0');
  const mine=draft.items;S.orders.push({n,folio,client,items:mine.map((it,i)=>({...it,uid:folio+'-'+(i+1),st:'pend'}))});const count=mine.length;draft=newDraft(draft.font);
  /* pantalla pensada para mostrársela al cliente: turno grande, sus piezas y la espera */
@@ -166,27 +177,43 @@ function vCola(){return `<div class="toolbar"><input type="search" id="q" value=
  <div class="segment" role="group" aria-label="Filtro">${Object.entries(FILTERS).map(([k,[l,f]])=>`<button data-a="filter" data-v="${k}" aria-pressed="${filter===k}">${l} <span>${S.orders.filter(o=>f(ostate(o))).length}</span></button>`).join('')}</div></div><div id="olist">${orderList()}</div>`}
 
 /* ---------- turnos y ajustes ---------- */
-function vTurnos(){const g=s=>S.orders.filter(o=>s.includes(ostate(o))).map(o=>`<span>${o.folio}</span>`).join('')||'<i>—</i>';
- return `<div class="board"><button data-a="tab" data-v="cola" class="exit">Salir</button><p class="eta">Un pedido nuevo de 1 pieza estaría listo en aprox. <b>${waitText(toCut()+1).slice(2)}</b></p><section class="ready"><h2>Listo para recoger</h2><div>${g(['Listo'])}</div></section><section><h2>En preparación</h2><div>${g(['Preparando','En corte'])}</div></section><section class="wait"><h2>En espera</h2><div>${g(['Pendiente'])}</div></section></div>`}
+function vTurnos(){const g=(st,none)=>{const L=S.orders.filter(o=>st.includes(ostate(o)));return L.length?L.map(o=>`<span>${o.folio}</span>`).join(''):`<i>${none}</i>`};
+ return `<div class="board"><header class="board-top"><span class="board-brand"><span class="mark" aria-hidden="true"></span>Filament Studio</span><div class="board-tools"><button class="ghost-light" data-a="fs">Pantalla completa</button><button class="ghost-light exit" data-a="tab" data-v="cola">Salir</button></div></header>
+ <section class="board-ready"><h2>Listo para recoger</h2><div class="nums">${g(['Listo'],'Aún no hay pedidos listos')}</div></section>
+ <div class="board-cols"><section><h2>En preparación</h2><div class="nums mid">${g(['Preparando','En corte'],'Ninguno por ahora')}</div></section><section class="wait"><h2>En espera</h2><div class="nums mid">${g(['Pendiente'],'Nadie esperando')}</div></section></div>
+ <p class="eta">Un pedido nuevo de 1 pieza estaría listo en aprox. <b>${waitText(toCut()+1).slice(2)}</b></p></div>`}
 const backupAge=()=>S.lastBackup?Math.round((Date.now()-S.lastBackup)/60000):null;
 function vAjustes(){const m=backupAge();return `<div class="settings">
- <section class="panel"><h2>Respaldo</h2><p class="muted">Los pedidos se guardan solo en este navegador. ${m===null?'Aún no has descargado un respaldo.':m<1?'Respaldo descargado hace un momento.':`Último respaldo hace ${m<60?m+' min':Math.floor(m/60)+' h'}.`}</p><button class="primary" data-a="backup">Descargar respaldo</button>
+ <section class="card"><h2>Respaldo</h2><p class="muted">Los pedidos se guardan solo en este navegador. ${m===null?'Aún no has descargado un respaldo.':m<1?'Respaldo descargado hace un momento.':`Último respaldo hace ${m<60?m+' min':Math.floor(m/60)+' h'}.`}</p><button class="primary" data-a="backup">Descargar respaldo</button>
  <label class="field" for="restore">Restaurar un respaldo</label><input type="file" id="restore" accept=".json"></section>
- <section class="panel"><h2>Área de la máquina (mm)</h2><div class="fields">${[['w','Ancho'],['h','Alto'],['margin','Margen'],['gap','Separación']].map(([k,l])=>`<label class="field">${l}<input type="number" inputmode="decimal" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div><p class="muted">Las placas ya creadas no cambian.</p></section>
- <section class="panel"><h2>Espera estimada</h2><label class="field">Minutos por pieza<input type="number" inputmode="decimal" data-cfg="pieceMin" min="1" max="60" value="${pieceMin()}"></label><p class="muted">Solo es un cálculo: piezas por cortar × estos minutos. Cronometra una placa llena y ajústalo (por ejemplo, 15 min entre 6 piezas son unos 3).</p></section>
- <section class="panel"><h2>Empezar de cero</h2><p class="muted">Borra todos los pedidos y placas de este navegador.</p><button class="danger" data-a="askreset">Borrar todo</button></section></div>`}
+ <section class="card"><h2>Espera estimada</h2><label class="field">Minutos por pieza<input type="number" inputmode="decimal" data-cfg="pieceMin" min="1" max="60" value="${pieceMin()}"></label><p class="muted">Solo es un cálculo: piezas por cortar × estos minutos. Cronometra una placa llena y ajústalo (por ejemplo, 15 min entre 6 piezas son unos 3).</p></section>
+ <section class="card"><h2>Área de la máquina (mm)</h2><div class="fields">${[['w','Ancho'],['h','Alto'],['margin','Margen'],['gap','Separación']].map(([k,l])=>`<label class="field">${l}<input type="number" inputmode="decimal" data-cfg="${k}" value="${S.cfg[k]}"></label>`).join('')}</div><p class="muted">Las placas ya creadas no cambian.</p></section>
+ <section class="card"><h2>Empezar de cero</h2><p class="muted">Borra todos los pedidos y placas de este navegador.</p><button class="danger" data-a="askreset">Borrar todo</button></section></div>`}
 
 /* ---------- pintado ---------- */
 const TITLES={pedido:'Nuevo pedido',placas:'Cortar',cola:'Entregar',turnos:'Pantalla de turnos',ajustes:'Ajustes'};
+const SUBS={placas:'Arma placas, descarga el archivo de corte y revisa cada pieza.',cola:'Busca un pedido y entrégalo al cliente.',ajustes:'Respaldo, medidas de la máquina y espera estimada.'};
+const pageHead=()=>tab==='turnos'?`<h1 class="sr">${TITLES[tab]}</h1>`:`<header class="pagehead"><h1>${TITLES[tab]}</h1>${SUBS[tab]?`<p>${SUBS[tab]}</p>`:''}</header>`;
+const IC={
+ pedido:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+ placas:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 12h16M12 4v16"/>',
+ cola:'<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8a3 3 0 016 0"/>',
+ turnos:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+ ajustes:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
 function renderNav(){const ready_=S.orders.filter(o=>ostate(o)==='Listo').length,n=toCut(),old=S.orders.length&&(backupAge()===null||backupAge()>30);
- const b=(k,l,count)=>`<button data-a="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${l}${count?` <span class="count">${count}</span>`:''}</button>`;
- $('nav').innerHTML=`<span class="brand"><b>Filament Studio</b><small>LaserQueue</small></span><div class="tabs">${b('pedido','Pedido')}${b('placas','Cortar',n)}${b('cola','Entregar',ready_)}</div><div class="tools">${b('turnos','Turnos')}<button data-a="tab" data-v="ajustes" ${tab==='ajustes'?'aria-current="page"':''}>Ajustes${old?'<span class="dot" title="Conviene descargar un respaldo"></span>':''}</button></div>`}
+ const b=(k,l,count,dot)=>`<button data-a="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg><span class="lbl">${l}</span>${count?`<span class="count">${count}</span>`:''}${dot?'<span class="dot" title="Conviene descargar un respaldo"></span>':''}</button>`;
+ const brand='<span class="mark" aria-hidden="true"></span><span class="bt"><b>Filament Studio</b><small>LaserQueue</small></span>';
+ $('appbar').innerHTML=`<span class="brand">${brand}</span>`;
+ $('nav').innerHTML=`<span class="brand">${brand}</span><div class="navmain">${b('pedido','Pedido')}${b('placas','Cortar',n)}${b('cola','Entregar',ready_)}</div><div class="navmore">${b('turnos','Turnos')}${b('ajustes','Ajustes',0,old)}</div>`}
+let lastKey='';
 function render(){const f=document.activeElement,key=f&&f.dataset&&f.dataset.a?`[data-a="${f.dataset.a}"]`+(f.dataset.v!==undefined?`[data-v="${CSS.escape(f.dataset.v)}"]`:''):null,sc=$('cat')?[$('cat').scrollTop,$('cat').scrollLeft]:null;
+ const vk=tab+(tab==='pedido'?'/'+draft.step:''),was=lastKey,enter=vk!==was;lastKey=vk;
  document.body.dataset.tab=tab;renderNav();
- $('view').innerHTML=`<h1 class="sr">${TITLES[tab]}</h1>`+{pedido:vPedido,placas:vPlacas,cola:vCola,turnos:vTurnos,ajustes:vAjustes}[tab]();
- if(sc&&$('cat')){$('cat').scrollTop=sc[0];$('cat').scrollLeft=sc[1]}preview();
- if(focusCl&&$('cl')){focusCl=false;$('cl').focus();$('cl').scrollIntoView({block:'center'})}
- if(key&&!$('dlg').open){const el=document.querySelector(key);if(el)el.focus({preventScroll:true})}
+ $('view').className=enter?'enter':'';
+ $('view').innerHTML=pageHead()+{pedido:vPedido,placas:vPlacas,cola:vCola,turnos:vTurnos,ajustes:vAjustes}[tab]();
+ if(sc&&$('cat')){$('cat').scrollTop=sc[0];$('cat').scrollLeft=sc[1]}preview();ready();
+ if(enter&&was&&tab==='pedido'&&!$('dlg').open){const el=$({cliente:'cl',nombre:'nm'}[draft.step]||'x');if(el)el.focus({preventScroll:true})}
+ else if(key&&!$('dlg').open){const el=document.querySelector(key);if(el)el.focus({preventScroll:true})}
  $('storewarn').innerHTML=storageOK?'':'<p class="alert"><b>Este navegador no está guardando los pedidos.</b> Descarga un respaldo y anota los turnos en papel.</p>'}
 
 /* ---------- acciones ---------- */
@@ -196,16 +223,17 @@ function approve(uid){const it=find(uid).it;if(it.st!=='cut')return;const pl=pla
 const A={
  tab:v=>{if(v!==tab)window.scrollTo(0,0);tab=v},close:()=>closeDlg(),
  cat:v=>{cat=v;if($('cat')){$('cat').scrollTop=0;$('cat').scrollLeft=0}},
- design:v=>{draft.design=v;draft.ok=false},font:v=>{draft.font=v;draft.ok=false},
- rm:v=>{draft.items.splice(+v,1)},
- add:()=>{const name=draft.name.trim().replace(/\s+/g,' ');if(!draft.ok||!name||textGeom(name,draft.font,draft.design).error)return;draft.items.push({design:draft.design,font:draft.font,name});draft.name='';draft.ok=false;toast(`${name} agregado al pedido`)},
+ step:v=>{if(!canGo(v))return;draft.step=v;window.scrollTo(0,0)},
+ design:v=>{draft.design=v;draft.picked=true;draft.ok=false;draft.step='nombre';window.scrollTo(0,0)},font:v=>{draft.font=v;draft.ok=false},
+ another:()=>{draft.picked=false;draft.ok=false;draft.step='diseno';window.scrollTo(0,0)},
+ dropname:()=>{draft.name='';draft.ok=false},
+ fs:()=>{try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}catch(e){}},
+ rm:v=>{draft.items.splice(+v,1);if(!draft.items.length){draft.picked=false;draft.step='diseno'}},
+ add:()=>{const name=draft.name.trim().replace(/\s+/g,' ');if(!draft.ok||!name||textGeom(name,draft.font,draft.design).error)return;draft.items.push({design:draft.design,font:draft.font,name});draft.name='';draft.ok=false;draft.step='resumen';window.scrollTo(0,0);toast(`${name} agregado al pedido`)},
  confirm:()=>{const client=draft.client.trim();if(!client||!draft.items.length||draft.name.trim())return;const sig=L=>JSON.stringify(L.map(i=>[i.design,i.name]));
   if(S.orders.some(o=>!o.cancelled&&ostate(o)!=='Entregado'&&o.client.toLowerCase()===client.toLowerCase()&&sig(o.items)===sig(draft.items)))
    ask({title:'¿Pedido repetido?',body:`<p>${esc(client)} ya tiene un pedido igual sin entregar.</p>`,action:'confirmdup',label:'Sí, es uno nuevo'});else createOrder()},
  confirmdup:()=>{closeDlg();createOrder()},
- /* barra fija del celular: si falta el cliente, lleva al campo; si no, da el turno */
- gocart:()=>{if(!draft.client.trim()){focusCl=true;toast('Escribe quién recoge');return}
-  if(draft.name.trim()){toast('Hay un nombre sin agregar. Agrégalo o bórralo.');return}A.confirm()},
  pick:v=>{const c=selection();sel=c.includes(v)?c.filter(f=>f!==v):[...c,v].slice(0,3)},
  mkplate:()=>{const chosen=selection(),R=pack(pending().filter(x=>chosen.includes(x.o.folio)));if(!R.placed.length)return;const pl={n:S.plateNext++,state:'armada',w:S.cfg.w,h:S.cfg.h,placed:R.placed};S.plates.push(pl);for(const p of R.placed){const it=find(p.uid).it;it.st='prep';it.plate=pl.n}sel=null;window.scrollTo(0,0);toast(`Placa ${pl.n} creada`)},
  undo:v=>{const pl=plate(v);for(const p of pl.placed){const it=find(p.uid).it;it.st='pend';delete it.plate}S.plates=S.plates.filter(p=>p!==pl)},
@@ -228,6 +256,9 @@ const A={
  askreset:()=>ask({title:'¿Borrar todo?',body:'<p>Se borrarán todos los pedidos y placas. No se puede deshacer sin un respaldo.</p>',action:'reset',label:'Borrar todo',danger:true}),
  reset:()=>{closeDlg();S=blank();sel=null;draft=newDraft();toast('Todo borrado')}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;A[b.dataset.a](b.dataset.v);save();render()});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.target;
+ if(t.id==='cl'&&draft.client.trim()){e.preventDefault();A.step('diseno');save();render()}
+ else if(t.id==='nm'&&$('add')&&!$('add').disabled){e.preventDefault();A.add();save();render()}});
 document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='cl'){draft.client=t.value;ready()}
  if(t.id==='nm'){draft.name=t.value;draft.ok=false;$('okk').checked=false;preview()}

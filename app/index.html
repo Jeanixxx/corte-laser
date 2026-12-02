@@ -13,9 +13,11 @@
 </head>
 <body>
 <div id="update" hidden><span>Hay una versión nueva de la app.</span><button class="secondary" id="update-btn">Actualizar ahora</button></div>
-<nav id="nav" class="top" aria-label="Secciones"></nav>
-<main><div id="storewarn"></div><section id="view"></section></main>
-<p id="offline" role="status"></p>
+<header id="appbar"></header>
+<div class="shell">
+<nav id="nav" aria-label="Secciones"></nav>
+<main><div id="storewarn"></div><section id="view"></section><p id="offline" role="status"></p></main>
+</div>
 <dialog id="dlg" aria-labelledby="dlgtitle"></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <noscript>Esta app necesita JavaScript.</noscript>

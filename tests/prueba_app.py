@@ -67,20 +67,28 @@ def main():
         pg.on('request', lambda r: None if r.url.startswith((base, 'blob:', 'data:')) else externas.append(r.url))
         pg.goto(base)
 
+        def a_paso(paso):
+            pg.click(f'.progress [data-a=step][data-v={paso}]')
+
         def agrega(diseno, nombre, letra='fredoka'):
-            pg.click(f'[data-a=design][data-v={diseno}]')
+            if pg.locator('#cat').count() == 0:  # fuera del paso de diseños
+                a_paso('diseno')
+            pg.click(f'[data-a=design][data-v={diseno}]')  # elegir un diseño avanza a Nombre
             pg.click(f'[data-a=font][data-v={letra}]')
             pg.fill('#nm', nombre)
             revisa(pg.is_disabled('#add'), 'debe pedir confirmación del nombre')
             pg.check('#okk')
             if pg.is_disabled('#add'):
                 return pg.inner_text('#prev')
-            pg.click('#add')
+            pg.click('#add')  # agregar lleva al resumen
 
         def pedido(cliente, piezas):
             pg.fill('#cl', cliente)
+            revisa(not pg.is_disabled('#next1'), 'con cliente debe dejar seguir')
+            pg.click('#next1')
             for pieza in piezas:
                 revisa(not agrega(*pieza), f'no dejó agregar {pieza}')
+            revisa(pg.locator('.lines.big li').count() == len(piezas), 'el resumen no muestra todas las piezas')
             pg.click('#confirm')
             revisa('T-0' in pg.inner_text('#dlg'), 'no mostró el turno')
             revisa('Listo en aprox.' in pg.inner_text('#dlg'), 'no mostró la espera estimada')
@@ -109,19 +117,28 @@ def main():
         pedido('Luis', [('D01', 'Sofía', 'lobster'), ('D19', 'Mateo')])
         pedido('María José', [('D23', 'Ángel'), ('D11', 'María José', 'pacifico')])
         pedido('Pedro', [('D04', 'Peña')])
+        # sin cliente no se puede seguir
+        revisa(pg.is_disabled('#next1'), 'dejó seguir sin cliente')
+        pg.fill('#cl', 'Pedro')
+        pg.click('#next1')
         revisa('muy pequeño' in (agrega('D23', 'Maximiliano', 'pacifico') or ''), 'nombre largo sin bloqueo')
         revisa('no están disponibles' in (agrega('D15', 'Ana❤') or ''), 'carácter no disponible sin bloqueo')
 
         # no deja dar turno con un nombre sin agregar, y avisa de un pedido repetido
-        pg.fill('#cl', 'Pedro')
         agrega('D04', 'Peña')
+        a_paso('diseno')
+        pg.click('[data-a=design][data-v=D04]')
         pg.fill('#nm', 'Olvidado')
+        a_paso('resumen')
         revisa(pg.is_disabled('#confirm'), 'dio turno con un nombre sin agregar')
-        pg.fill('#nm', '')
+        pg.click('[data-a=dropname]')
+        revisa(not pg.is_disabled('#confirm'), 'descartar el nombre debía liberar el turno')
         pg.click('#confirm')
         revisa('repetido' in pg.inner_text('#dlg'), 'sin aviso de pedido repetido')
         pg.click('#dlg [data-a=close]')
         pg.click('[data-a=rm][data-v="0"]')
+        revisa(pg.locator('#cat').count() == 1, 'al quitar la última pieza debía volver a elegir diseño')
+        a_paso('cliente')
         pg.fill('#cl', '')
 
         pestana('placas')
@@ -185,6 +202,22 @@ def main():
             pestana(nombre)
             ancho = pg.evaluate('document.documentElement.scrollWidth')
             revisa(ancho <= 390, f'{nombre} se desborda en celular: {ancho}px')
+
+        # cada paso del pedido cabe en el celular
+        def cabe(paso):
+            ancho = pg.evaluate('document.documentElement.scrollWidth')
+            revisa(ancho <= 390, f'el paso {paso} se desborda en celular: {ancho}px')
+        pestana('pedido')
+        pg.fill('#cl', 'Zeta')
+        cabe('cliente')
+        pg.click('#next1')
+        cabe('diseño')
+        pg.click('[data-a=design][data-v=D01]')
+        pg.fill('#nm', 'Zeta')
+        cabe('nombre')
+        pg.check('#okk')
+        pg.click('#add')
+        cabe('resumen')
 
         # los 24 diseños, en placas llenas
         placas = pg.evaluate('''() => {
