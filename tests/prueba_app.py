@@ -54,6 +54,7 @@ def mide_svg(texto, piezas_esperadas, ancho=300, alto=300, margen=5.0, sep=MIN_S
 
 
 def main():
+    TOTAL = 0
     class Silencioso(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -247,7 +248,9 @@ def main():
         }''')
         for texto, n in placas:
             mide_svg(texto, n)
-        revisa(sum(n for _, n in placas) == 24, 'no se probaron los 24 diseños')
+        TOTAL = pg.evaluate('() => DATA.designs.length')
+        revisa(TOTAL >= 28, 'faltan los diseños nuevos')
+        revisa(sum(n for _, n in placas) == TOTAL, f'no se probaron los {TOTAL} diseños')
 
         # tamaños: todos los diseños, escalados, siguen cumpliendo las medidas del láser
         for cm in (12, 15):
@@ -267,7 +270,39 @@ def main():
             }''', cm)
             for texto, n in escaladas:
                 mide_svg(texto, n)
-            revisa(sum(n for _, n in escaladas) == 24, f'no se probaron los 24 diseños a {cm} cm')
+            revisa(sum(n for _, n in escaladas) == TOTAL, f'no se probaron los {TOTAL} diseños a {cm} cm')
+
+        # nombres calados: la pieza es el nombre; en todas las letras y tamaños mide bien y nada queda delgado
+        def firme(texto):
+            raiz = ET.fromstring(texto.encode())
+            aros = [Polygon(a[0]) for r in raiz if r.get('stroke') == '#FF0000' for a in [anillos(r.get('d'))]]
+            for e in [a for a in aros if not any(o is not a and o.contains(a) for o in aros)]:
+                pieza = Polygon(e.exterior.coords, [h.exterior.coords for h in aros if h is not e and e.contains(h)])
+                fino = pieza.difference(pieza.buffer(-1.12, 16).buffer(1.12, 16))
+                aire = pieza.buffer(1.12, 16).buffer(-1.12, 16).difference(pieza)
+                revisa(fino.area < 1.5, f'nombre calado con partes más finas que 2,3 mm ({fino.area:.2f} mm²)')
+                revisa(aire.area < 2.5, f'nombre calado con huecos de aire más angostos que 2,3 mm ({aire.area:.2f} mm²)')
+        NOMBRES = ['Alessa', 'Jan', 'Hugo', 'Ana María', 'Maximiliano', 'Sofía', 'Leo']
+        for fuente in ('pacifico', 'lobster', 'fredoka'):
+            for cm in (10, 12, 15):
+                r = pg.evaluate('''([nombres, fuente, cm]) => {
+                  S = blank(); pc.key = '';
+                  const items = nombres.map((name, i) => ({design: 'D29', font: fuente, name, size: cm, uid: 'n' + i, st: 'pend'})).filter(it => fitsPlate(itk(it)));
+                  S.orders = [{n: 1, folio: 'T-001', client: 'x', items}];
+                  const salida = []; let hechas = 0;
+                  while (hechas < items.length) {
+                    const resto = items.filter(it => it.st === 'pend');
+                    const r = pack(resto.map(it => ({o: S.orders[0], it})));
+                    if (!r.placed.length) throw new Error('no cabe ' + resto[0].name);
+                    for (const p of r.placed) { items.find(i => i.uid === p.uid).st = 'ok'; hechas++; }
+                    salida.push([prodSVG({w: 300, h: 300, placed: r.placed}), r.placed.length]);
+                  }
+                  return {salida, total: items.length};
+                }''', [NOMBRES, fuente, cm])
+                revisa(sum(n for _, n in r['salida']) == r['total'] >= 5, f'nombres calados perdidos ({fuente}, {cm} cm)')
+                for texto, n in r['salida']:
+                    mide_svg(texto, n)
+                    firme(texto)
 
         # varios pedidos mezclados en áreas de trabajo distintas: el acomodo es fiable y lo que muestra la app es cierto
         ACOMODO = '''(cfg) => {
@@ -384,7 +419,7 @@ def main():
         revisa(not externas, f'la app pidió recursos externos: {externas}')
         navegador.close()
     servidor.shutdown()
-    print(f'Todo bien: flujo completo, modo sin internet, celular y {len(placas)} placas con los 24 diseños.')
+    print(f'Todo bien: flujo completo, modo sin internet, celular y {len(placas)} placas con los {TOTAL} diseños.')
 
 
 if __name__ == '__main__':

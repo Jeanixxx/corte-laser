@@ -16,6 +16,7 @@ function bounds(mp){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of mp)for(const q 
 const mapPts=(mp,f)=>mp.map(p=>p.map(r=>r.map(f)));
 function textGeom(name,fk,id){const nb=D[id].box,G=DATA.fonts[fk].g,bad=[...new Set([...name].filter(c=>!G[c]))];
  if(bad.length)return{error:'Estos caracteres no están disponibles: '+bad.join(' ')};
+ if(D[id].dyn)return name.trim()?{mp:D[id].text,xh:99,lines:1}:{error:'Escribe el nombre.'};
  const fit=mp=>{const[a,b,c,d]=bounds(mp),s=Math.min(nb[2]/(c-a),nb[3]/(d-b));return{s,xh:DATA.fonts[fk].xh*s,mp:mapPts(mp,q=>[nb[0]+(q[0]-(a+c)/2)*s,nb[1]-(q[1]-(b+d)/2)*s])}};
  let one=lineGeom(name,fk);if(!one)return{error:'Escribe el nombre.'};let best=fit(one),lines=1;
  if(best.xh<MINX&&name.includes(' ')){const w=name.split(' ');for(let i=1;i<w.length;i++){const A=lineGeom(w.slice(0,i).join(' '),fk),B=lineGeom(w.slice(i).join(' '),fk);
@@ -26,7 +27,7 @@ function textGeom(name,fk,id){const nb=D[id].box,G=DATA.fonts[fk].g,bad=[...new 
 const ringD=r=>'M'+r.map(q=>q[0].toFixed(2)+','+q[1].toFixed(2)).join('L')+'Z';
 const mpD=mp=>mp.map(p=>p.map(ringD).join('')).join('');
 const cutD=d=>d.rings.map(ringD).join('');
-const woodPiece=(d,mp)=>`<path d="${cutD(d)}" fill="url(#wood)" fill-rule="evenodd" stroke="#8a5d2e" stroke-width=".6" stroke-linejoin="round"/><path d="${cutD(d)}" fill="url(#grain)" fill-rule="evenodd"/>${mp?`<path d="${mpD(mp)}" fill="#5a3818" fill-rule="evenodd" fill-opacity=".92"/>`:''}`;
+const woodPiece=(d,mp)=>`<path d="${cutD(d)}" fill="url(#wood)" fill-rule="evenodd" stroke="#8a5d2e" stroke-width=".6" stroke-linejoin="round"/><path d="${cutD(d)}" fill="url(#grain)" fill-rule="evenodd"/>${mp&&mp.length?`<path d="${mpD(mp)}" fill="#5a3818" fill-rule="evenodd" fill-opacity=".92"/>`:''}`;
 function thumb(id,mp){const d=D[id],[a,b,c,e]=d.b;return `<svg viewBox="${a-2} ${b-2} ${c-a+4} ${e-b+4}" aria-hidden="true">${woodPiece(d,mp)}</svg>`}
 /* ---------- estados ---------- */
 const items=()=>S.orders.flatMap(o=>o.items.map(it=>({o,it})));
@@ -55,7 +56,7 @@ function tryPack(list,score){const{w,h,margin}=S.cfg,K=12,GW=Math.ceil(w/CELL)+2
   for(const o of best.off)occ[best.j*GW+best.i+o]=1;
   placed.push({uid:x.it.uid,x:margin+best.i*CELL,y:margin+best.j*CELL,rot:best.rot,w:best.m.pw,h:best.m.ph})}
  return{placed,left}}
-function pack(list){const key=JSON.stringify([S.cfg,list.map(x=>[x.it.uid,x.it.design,x.it.size||0])]);if(pc.key===key)return pc.val;
+function pack(list){const key=JSON.stringify([S.cfg,list.map(x=>[x.it.uid,x.it.design,x.it.size||0,x.it.name,x.it.font])]);if(pc.key===key)return pc.val;
  const{w,h}=S.cfg,sc=[(x,y,pw,ph)=>(y+ph)*1000+x,(x,y,pw,ph)=>(x+pw)*1000+y,(x,y,pw,ph)=>Math.min(x,w-x-pw)+Math.min(y,h-y-ph)+(y+x/1000)/1000];
  let best=null;for(const s of sc){const r=tryPack(list,s);if(!best||r.placed.length>best.placed.length)best=r;if(!best.left.length)break}
  best.placed.sort((a,b)=>(Math.round(a.y/40)-Math.round(b.y/40))||a.x-b.x);best.placed.forEach((p,i)=>p.pos=i+1);pc.key=key;pc.val=best;return best}
@@ -82,7 +83,7 @@ function statsLine(placed,w,h,gap,margin){if(!placed.length)return '';const st=p
 const size=pl=>({w:pl.w||S.cfg.w,h:pl.h||S.cfg.h});
 const svgHead=({w,h})=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">`;
 function prodSVG(pl){const G=pl.placed.map(geomOf);let s='<?xml version="1.0" encoding="UTF-8"?>\n'+svgHead(size(pl))+'\n';
- s+=G.map(g=>`<path fill="#000000" stroke="none" fill-rule="evenodd" d="${mpD(g.text)}"/>`).join('\n')+'\n';
+ s+=G.filter(g=>g.text.length).map(g=>`<path fill="#000000" stroke="none" fill-rule="evenodd" d="${mpD(g.text)}"/>`).join('\n')+'\n';
  for(const g of G){for(const r of[...g.rings.slice(1),g.rings[0]])s+=`<path fill="none" stroke="#FF0000" stroke-width="0.1" d="${ringD(r)}"/>\n`}
  return s+'</svg>\n'}
 function plateColors(pl){const f=[...new Set(pl.placed.map(p=>find(p.uid).o.folio))];return Object.fromEntries(f.map((x,i)=>[x,COL[i%COL.length]]))}
@@ -95,7 +96,7 @@ function mapSVG(pl,simple){const C=plateColors(pl);let s=svgHead(size(pl))+`<rec
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 const plateFile=pl=>`PLACA-${String(pl.n).padStart(3,'0')}_${Object.keys(plateColors(pl)).join('_')}`;
 /* ---------- utilidades de interfaz ---------- */
-const CATS={Todos:()=>true,Personajes:o=>o[0]==='P',Familia:o=>/^(D|N|AB)/.test(o),Caladas:o=>o[0]==='F',Esferas:o=>o[0]==='E',Arbolitos:o=>/^A\d/.test(o),'Copos y estrellas':o=>/^[CS]/.test(o)};
+const CATS={Todos:()=>true,Personajes:o=>o[0]==='P',Familia:o=>/^(D|N|AB|FAM|MAM)/.test(o),Nombres:o=>o==='Z1',Caladas:o=>/^F\d/.test(o),Esferas:o=>o[0]==='E',Arbolitos:o=>/^A\d/.test(o),'Copos y estrellas':o=>/^[CS]/.test(o)};
 const plural=(n,una,varias)=>`${n} ${n===1?una:varias}`;
 const orderOf=f=>S.orders.find(o=>o.folio===f);
 const plate=n=>S.plates.find(p=>p.n==n);
@@ -105,9 +106,79 @@ const toCut=()=>items().filter(x=>!x.o.cancelled&&['pend','prep','cut'].includes
 const BASE_CM=10,MIN_CM=BASE_CM*2/2.3,DEF_SIZES=[{n:'Chico',cm:10},{n:'Mediano',cm:12},{n:'Grande',cm:15}];
 const sizes=()=>Array.isArray(S.cfg.sizes)&&S.cfg.sizes.length?S.cfg.sizes:DEF_SIZES;
 const ensureSizes=()=>{if(!Array.isArray(S.cfg.sizes)||!S.cfg.sizes.length)S.cfg.sizes=DEF_SIZES.map(z=>({...z}))};
-function dk(id,cm){cm=+cm||BASE_CM;if(cm===BASE_CM)return id;const k=id+'@'+cm;
+/* ---------- nombre calado: la pieza es el propio nombre, con raya y argolla ---------- */
+/* El contorno de corte rodea el nombre con NC_R mm de margen (así ningún trazo queda menor de 2 mm y el texto grabado
+   queda a más de 2,4 mm de cualquier corte), se cierran los huecos angostos y se rellenan los internos; el nombre va grabado.
+   Se calcula una vez a 10 cm y se escala a los demás tamaños. */
+const NC_R=3,NC_GAP=1.3,NC_C=.25,NC_XH=14,NC_HOLE=99;
+const DYN={id:'D29',old:'Z1',name:'Nombre calado',dyn:true,rings:[],box:[0,0,1,1],b:[0,0,1,1]};D[DYN.id]=DYN;
+const ALLD=()=>[...DATA.designs,DYN];
+function edt(mask,nx,ny){const INF=1e20,g=new Float64Array(nx*ny),n=Math.max(nx,ny),v=new Int32Array(n),z=new Float64Array(n+1),f=new Float64Array(n),d=new Float64Array(n);
+ for(let i=0;i<g.length;i++)g[i]=mask[i]?0:INF;
+ const run=len=>{let k=0;v[0]=0;z[0]=-INF;z[1]=INF;
+  for(let q=1;q<len;q++){let s=((f[q]+q*q)-(f[v[k]]+v[k]*v[k]))/(2*q-2*v[k]);while(s<=z[k]){k--;s=((f[q]+q*q)-(f[v[k]]+v[k]*v[k]))/(2*q-2*v[k])}k++;v[k]=q;z[k]=s;z[k+1]=INF}
+  k=0;for(let q=0;q<len;q++){while(z[k+1]<q)k++;d[q]=(q-v[k])*(q-v[k])+f[v[k]]}};
+ for(let x=0;x<nx;x++){for(let y=0;y<ny;y++)f[y]=g[y*nx+x];run(ny);for(let y=0;y<ny;y++)g[y*nx+x]=d[y]}
+ for(let y=0;y<ny;y++){for(let x=0;x<nx;x++)f[x]=g[y*nx+x];run(nx);for(let x=0;x<nx;x++)g[y*nx+x]=d[x]}
+ for(let i=0;i<g.length;i++)g[i]=Math.sqrt(g[i]);return g}
+/* contornos (marching squares) del campo f>0 sobre una rejilla de nodos separados c */
+function contours(f,nx,ny,x0,y0,c){const pts=new Map(),segs=[],hk=(i,j)=>(j*nx+i)*2,vk=(i,j)=>(j*nx+i)*2+1;
+ const H=(i,j)=>{const k=hk(i,j);if(!pts.has(k)){const a=f[j*nx+i],b=f[j*nx+i+1],t=a/(a-b);pts.set(k,[x0+(i+t)*c,y0+j*c])}return k};
+ const V=(i,j)=>{const k=vk(i,j);if(!pts.has(k)){const a=f[j*nx+i],b=f[(j+1)*nx+i],t=a/(a-b);pts.set(k,[x0+i*c,y0+(j+t)*c])}return k};
+ for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const tl=f[j*nx+i]>0,tr=f[j*nx+i+1]>0,br=f[(j+1)*nx+i+1]>0,bl=f[(j+1)*nx+i]>0,m=(tl?1:0)|(tr?2:0)|(br?4:0)|(bl?8:0);if(m===0||m===15)continue;
+  const T=()=>H(i,j),R=()=>V(i+1,j),B=()=>H(i,j+1),L=()=>V(i,j),ctr=(f[j*nx+i]+f[j*nx+i+1]+f[(j+1)*nx+i+1]+f[(j+1)*nx+i])>0;
+  const add=(a,b)=>segs.push([a(),b()]);
+  switch(m){case 1:add(L,T);break;case 2:add(T,R);break;case 3:add(L,R);break;case 4:add(R,B);break;
+   case 5:if(ctr){add(T,R);add(L,B)}else{add(L,T);add(R,B)}break;case 6:add(T,B);break;case 7:add(L,B);break;case 8:add(L,B);break;case 9:add(T,B);break;
+   case 10:if(ctr){add(L,T);add(R,B)}else{add(T,R);add(L,B)}break;case 11:add(R,B);break;case 12:add(L,R);break;case 13:add(T,R);break;case 14:add(L,T);break}}
+ const adj=new Map();segs.forEach((sg,n)=>{for(const k of sg){if(!adj.has(k))adj.set(k,[]);adj.get(k).push(n)}});
+ const used=new Uint8Array(segs.length),loops=[];
+ for(let n=0;n<segs.length;n++){if(used[n])continue;used[n]=1;const start=segs[n][0];let cur=segs[n][1];const loop=[pts.get(start)];
+  while(cur!==start){loop.push(pts.get(cur));const nx_=(adj.get(cur)||[]).find(m=>!used[m]);if(nx_===undefined)break;used[nx_]=1;cur=segs[nx_][0]===cur?segs[nx_][1]:segs[nx_][0]}
+  loop.push(pts.get(start));loops.push(loop)}
+ return loops}
+function simplify(p,tol){const n=p.length-1;if(n<8)return p;let far=0,fd=0;for(let i=1;i<n;i++){const d=Math.hypot(p[i][0]-p[0][0],p[i][1]-p[0][1]);if(d>fd){fd=d;far=i}}
+ const keep=new Uint8Array(n+1);keep[0]=keep[far]=keep[n]=1;
+ const rec=(a,b)=>{let m=-1,md=tol;const A=p[a],B=p[b],dx=B[0]-A[0],dy=B[1]-A[1],l=Math.hypot(dx,dy)||1e-9;for(let i=a+1;i<b;i++){const d=Math.abs((p[i][0]-A[0])*dy-(p[i][1]-A[1])*dx)/l;if(d>md){md=d;m=i}}if(m>=0){keep[m]=1;rec(a,m);rec(m,b)}};
+ rec(0,far);rec(far,n);return p.filter((_,i)=>keep[i])}
+const ringA=r=>{let t=0;for(let i=0;i<r.length-1;i++)t+=r[i][0]*r[i+1][1]-r[i+1][0]*r[i][1];return t/2};
+const ncCache=new Map();
+function ncBase(name,font){const ck=font+'|'+name;if(ncCache.has(ck))return ncCache.get(ck);
+ const one=lineGeom(name,font);if(!one)return null;
+ const sc=NC_XH/DATA.fonts[font].xh,mp=mapPts(one,q=>[q[0]*sc,-q[1]*sc]),[a,b,c,e]=bounds(mp);
+ const hx=a+Math.max(7,(c-a)*.08);let ty=Infinity;for(const p of mp)for(const q of p[0])if(Math.abs(q[0]-hx)<11)ty=Math.min(ty,q[1]);if(ty===Infinity)ty=b;
+ const hy=ty-5,HR=5.6,mar=NC_R+NC_GAP+4,X0=a-mar,Y0=Math.min(b,hy-HR)-mar,X1=c+mar,Y1=Math.max(e,3.2)+mar,nx=Math.ceil((X1-X0)/NC_C),ny=Math.ceil((Y1-Y0)/NC_C),N=nx*ny;
+ const m1=new Uint8Array(N),cross=Array.from({length:ny},()=>[]);
+ for(const p of mp)for(const r of p)for(let i=0,n=r.length;i<n;i++){const A=r[i],B=r[(i+1)%n];if(A[1]===B[1])continue;
+  const lo=Math.min(A[1],B[1]),hi=Math.max(A[1],B[1]);for(let j=Math.max(0,Math.ceil((lo-Y0)/NC_C));j<ny;j++){const y=Y0+j*NC_C;if(y>=hi)break;if(y>=lo)cross[j].push(A[0]+(y-A[1])*(B[0]-A[0])/(B[1]-A[1]))}}
+ cross.forEach((xs,j)=>{xs.sort((p,q)=>p-q);for(let k=0;k+1<xs.length;k+=2)for(let i=Math.max(0,Math.ceil((xs[k]-X0)/NC_C));i<=Math.min(nx-1,Math.floor((xs[k+1]-X0)/NC_C));i++)m1[j*nx+i]=1});
+ for(let j=0;j<ny;j++){const y=Y0+j*NC_C;for(let i=0;i<nx;i++){const x=X0+i*NC_C;
+  if(x>=a&&x<=c&&y>=-.8&&y<=2.6)m1[j*nx+i]=1;                                  /* raya bajo el nombre: une las letras */
+  if(Math.hypot(x-hx,y-hy)<=HR-NC_R)m1[j*nx+i]=1}}                              /* argolla */
+ const d1=edt(m1,nx,ny),A1=new Uint8Array(N);for(let i=0;i<N;i++)A1[i]=d1[i]*NC_C<=NC_R?1:0;
+ const d2=edt(A1,nx,ny),out=new Uint8Array(N);for(let i=0;i<N;i++)out[i]=d2[i]*NC_C<=NC_GAP?0:1;
+ const d3=edt(out,nx,ny),f=new Float32Array(N);for(let i=0;i<N;i++)f[i]=d3[i]*NC_C-NC_C/2-NC_GAP;
+ /* huecos internos más chicos que 2,4 mm se rellenan */
+ const inside=new Uint8Array(N);for(let i=0;i<N;i++)inside[i]=f[i]>0?1:0;const din=edt(inside,nx,ny),lab=new Int32Array(N);let L=0;
+ for(let s0=0;s0<N;s0++){if(inside[s0]||lab[s0])continue;L++;const st=[s0],cells=[];let border=false,mx=0;lab[s0]=L;
+  while(st.length){const q=st.pop();cells.push(q);const x=q%nx,y=(q/nx)|0;if(x===0||y===0||x===nx-1||y===ny-1)border=true;if(din[q]>mx)mx=din[q];
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=nx||Y>=ny)continue;const w=Y*nx+X;if(!inside[w]&&!lab[w]){lab[w]=L;st.push(w)}}}
+  if(!border&&mx*NC_C-NC_C/2<NC_HOLE)for(const q of cells)f[q]=.05}
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i;f[k]=Math.min(f[k],Math.hypot(X0+i*NC_C-hx,Y0+j*NC_C-hy)-2.2)}   /* agujero de la argolla */
+ const loops=contours(f,nx,ny,X0,Y0,NC_C).map(l=>simplify(l,.08)).filter(l=>l.length>5);
+ if(!loops.length)return null;
+ const areas=loops.map(ringA),oi=areas.reduce((m,v,i)=>Math.abs(v)>Math.abs(areas[m])?i:m,0),outer=loops[oi];
+ const px=(p,r)=>{let ins=false;for(let i=0,n=r.length-1;i<n;i++){const A=r[i],B=r[i+1];if((A[1]>p[1])!==(B[1]>p[1])&&p[0]<A[0]+(p[1]-A[1])*(B[0]-A[0])/(B[1]-A[1]))ins=!ins}return ins};
+ const holes=loops.filter((l,i)=>i!==oi&&Math.abs(areas[i])>3&&px(l[0],outer)),rings=[outer,...holes].map(r=>r.map(q=>[+q[0].toFixed(2),+q[1].toFixed(2)]));
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of outer){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
+ const res={rings,text:mapPts(mp,q=>[+q[0].toFixed(2),+q[1].toFixed(2)]),b:[+x0.toFixed(2),+y0.toFixed(2),+x1.toFixed(2),+y1.toFixed(2)]};ncCache.set(ck,res);return res}
+function ncKey(name,font,cm){name=(name||'').trim().replace(/\s+/g,' ');font=DATA.fonts[font]?font:'pacifico';const G=DATA.fonts[font].g;
+ let base=name&&[...name].every(ch=>G[ch])?ncBase(name,font):null,nm=name;if(!base){nm='Nombre';base=ncBase(nm,font)}
+ const k=`N|${font}|${nm}|${cm}`;if(!D[k]){const f=cm/BASE_CM,sc=r=>r.map(q=>[q[0]*f,q[1]*f]);D[k]={...DYN,rings:base.rings.map(sc),text:mapPts(base.text,q=>[q[0]*f,q[1]*f]),b:base.b.map(n=>n*f)}}return k}
+const pruneNC=()=>{if(ncCache.size>150){ncCache.clear();for(const k of Object.keys(D))if(k[0]==='N'&&k[1]==='|')delete D[k]}};
+function dk(id,cm,name,font){cm=+cm||BASE_CM;if(D[id]&&D[id].dyn)return ncKey(name,font,cm);if(cm===BASE_CM)return id;const k=id+'@'+cm;
  if(!D[k]){const f=cm/BASE_CM,d=D[id],sc=r=>r.map(q=>[q[0]*f,q[1]*f]);D[k]={...d,rings:d.rings.map(sc),box:d.box.map(n=>n*f),b:d.b.map(n=>n*f)}}return k}
-const itk=it=>dk(it.design,it.size);
+const itk=it=>dk(it.design,it.size,it.name,it.font);
 const szTag=it=>it.size?` · ${it.size} cm`:'';
 function fitsPlate(key){const[a,b,c,e]=D[key].b,W=c-a,H=e-b,m=S.cfg.margin,aw=S.cfg.w-2*m,ah=S.cfg.h-2*m;return(W<=aw&&H<=ah)||(H<=aw&&W<=ah)}
 /* precio: tiempo de láser (corte + grabado) x precio por minuto, más material, margen y redondeo hacia arriba */
@@ -118,7 +189,7 @@ const mpArea=mp=>mp.reduce((t,p)=>t+ringArea(p[0])-p.slice(1).reduce((u,h)=>u+ri
 const laserOK=()=>{const p=PR();return p.cutSpeed>0&&p.engSpeed>0&&p.engStep>0};
 const priced=()=>laserOK()&&PR().perMin>0;
 function laserMin(key,mp){const p=PR(),cut=D[key].rings.reduce((t,r)=>t+ringLen(r),0)*(p.cutPasses>0?p.cutPasses:1)/p.cutSpeed,eng=mp?mpArea(mp)/p.engStep/p.engSpeed:0;return{cut:cut/60,eng:eng/60}}
-function quote(id,cm,mp){if(!laserOK())return null;const p=PR(),L=laserMin(dk(id,cm),mp),f=(+cm||BASE_CM)/BASE_CM,
+function quote(id,cm,mp,name,font){if(!laserOK())return null;const p=PR(),L=laserMin(dk(id,cm,name,font),mp),f=(+cm||BASE_CM)/BASE_CM,
  mat=p.material>0?p.material*f*f:0,cost=(p.perMin>0?(L.cut+L.eng)*p.perMin:0)+mat,raw=cost*(1+(p.margin>0?p.margin:0)/100);
  return{...L,min:L.cut+L.eng,mat,cost,price:p.round>0?Math.ceil(raw/p.round-1e-9)*p.round:Math.round(raw)}}
 /* pago: solo efectivo o transferencia; el concepto de la transferencia se arma con el turno y el cliente */
@@ -159,10 +230,10 @@ function vPedido(){const st=draft.step;let body='';
   <input type="text" id="cl" class="big-input" maxlength="30" value="${esc(draft.client)}" autocomplete="off" autocapitalize="words" placeholder="Nombre del cliente">
   <p class="queue">${queueLine()}</p>
   <div class="stepbar"><button class="primary" id="next1" data-a="step" data-v="diseno">Elegir diseño</button></div></section>`;
- else if(st==='diseno'){const list=DATA.designs.filter(d=>CATS[cat](d.old));
+ else if(st==='diseno'){const list=ALLD().filter(d=>CATS[cat](d.old));
   body=`<section class="card step"><div class="stephead"><div><h2>Elige el diseño</h2><p class="muted">Toca uno para continuar.</p></div>${who()}</div>
   <div class="chips" role="group" aria-label="Categoría">${Object.keys(CATS).map(c=>`<button class="chip" data-a="cat" data-v="${c}" aria-pressed="${cat===c}">${c}</button>`).join('')}</div>
-  <div class="grid" id="cat">${list.map(d=>`<button class="tile" data-a="design" data-v="${d.id}" aria-pressed="${draft.picked&&draft.design===d.id}" title="${d.id} ${d.name}">${thumb(d.id)}<span><b>${d.id}</b> ${d.name}</span></button>`).join('')}</div></section>`}
+  <div class="grid" id="cat">${list.map(d=>`<button class="tile" data-a="design" data-v="${d.id}" aria-pressed="${draft.picked&&draft.design===d.id}" title="${d.id} ${d.name}">${d.dyn?(k=>thumb(k,D[k].text))(dk(d.id,BASE_CM,'Nombre','pacifico')):thumb(d.id)}<span><b>${d.id}</b> ${d.name}</span></button>`).join('')}</div></section>`}
  else if(st==='nombre')body=`<section class="card step"><div class="stephead"><div><h2>Escribe el nombre</h2><p class="muted">Se graba en la pieza. Revísalo con el cliente.</p></div>${who()}</div>
   <div class="namegrid">
    <div class="previewbox"><div id="prev"></div><button class="link" data-a="step" data-v="diseno">Cambiar diseño</button></div>
@@ -213,24 +284,24 @@ function viewHang(key,mp){const d=D[key],[a,b,c,e]=d.b,h=hangPt(d),pad=12,top=b-
 function viewRuler(key,mp){const d=D[key],[a,b,c,e]=d.b,L=Math.ceil((c-a+1)/10)*10,pad=10,y0=e+8;
  const ticks=Array.from({length:L/10+1},(_,i)=>`<path d="M${a+i*10} ${y0}v${i%5===0?9:6}" stroke="#7a6a4a" stroke-width=".5"/><text x="${a+i*10}" y="${y0+16}" font-size="5.5" text-anchor="middle" fill="#5b6781" font-family="Arial">${i}</text>`).join('');
  return `<svg viewBox="${a-pad} ${b-pad} ${L+2*pad} ${e-b+pad+34}" aria-hidden="true"><rect x="${a-pad}" y="${b-pad}" width="${L+2*pad}" height="${e-b+pad+34}" fill="#fff"/>${woodPiece(d,mp)}<rect x="${a}" y="${y0}" width="${L}" height="6" rx="1" fill="#f6e7c6" stroke="#9a8a6a" stroke-width=".4"/>${ticks}<text x="${a+L}" y="${y0+23}" font-size="5.5" text-anchor="end" fill="#5b6781" font-family="Arial">cm (tamaño real)</text></svg>`}
-function viewSizes(id,name,font){let x=0,H=0;const it=sizes().map(z=>{const k=dk(id,z.cm),d=D[k],t=name?textGeom(name,font,k):{},w=d.b[2]-d.b[0],h=d.b[3]-d.b[1],o={z,k,d,mp:t.error?null:t.mp,w,h,x};x+=w+16;H=Math.max(H,h);return o}),W=x-16;
- const g=it.map(o=>{const q=priced()?quote(id,o.z.cm,o.mp):null;return `<g transform="translate(${o.x-o.d.b[0]} ${H-o.d.b[3]})">${woodPiece(o.d,o.mp)}</g><text x="${o.x+o.w/2}" y="${H+11}" font-size="8" text-anchor="middle" fill="#14233f" font-family="Arial" font-weight="bold">${esc(o.z.n)} · ${o.z.cm} cm</text>${q?`<text x="${o.x+o.w/2}" y="${H+21}" font-size="7.5" text-anchor="middle" fill="#5b6781" font-family="Arial">${money(q.price)}</text>`:''}`}).join('');
+function viewSizes(id,name,font){let x=0,H=0;const it=sizes().map(z=>{const k=dk(id,z.cm,name,font),d=D[k],t=name?textGeom(name,font,k):{},w=d.b[2]-d.b[0],h=d.b[3]-d.b[1],o={z,k,d,mp:t.error?null:t.mp,w,h,x};x+=w+16;H=Math.max(H,h);return o}),W=x-16;
+ const g=it.map(o=>{const q=priced()?quote(id,o.z.cm,o.mp,name,font):null;return `<g transform="translate(${o.x-o.d.b[0]} ${H-o.d.b[3]})">${woodPiece(o.d,o.mp)}</g><text x="${o.x+o.w/2}" y="${H+11}" font-size="8" text-anchor="middle" fill="#14233f" font-family="Arial" font-weight="bold">${esc(o.z.n)} · ${o.z.cm} cm</text>${q?`<text x="${o.x+o.w/2}" y="${H+21}" font-size="7.5" text-anchor="middle" fill="#5b6781" font-family="Arial">${money(q.price)}</text>`:''}`}).join('');
  return `<svg viewBox="-8 -6 ${W+16} ${H+32}" aria-hidden="true">${g}</svg>`}
 let slideIx=0;
 const carousel=slides=>`<div class="carousel" role="group" aria-roledescription="carrusel" aria-label="Vistas de la pieza"><div class="track" id="track" tabindex="0">${slides.map((s,i)=>`<figure class="slide" role="group" aria-roledescription="vista" aria-label="${i+1} de ${slides.length}: ${s.t}">${s.svg}<figcaption>${s.t}</figcaption></figure>`).join('')}</div>
  <button type="button" class="car-btn prev" data-car="-1" aria-label="Vista anterior">‹</button><button type="button" class="car-btn next" data-car="1" aria-label="Vista siguiente">›</button>
  <div class="dots">${slides.map((s,i)=>`<button type="button" data-car-to="${i}" aria-label="Ver: ${s.t}" ${i===slideIx?'aria-current="true"':''}></button>`).join('')}</div></div>`;
 const syncDots=()=>document.querySelectorAll('.dots button').forEach((d,i)=>i===slideIx?d.setAttribute('aria-current','true'):d.removeAttribute('aria-current'));
-function preview(){const el=$('prev');if(!el)return;const cm=curCm(),key=dk(draft.design,cm),name=draft.name.trim().replace(/\s+/g,' '),t=name?textGeom(name,draft.font,key):{},fits=fitsPlate(key),dm=dims(key),mp=t.mp||null;
+function preview(){const el=$('prev');if(!el)return;const cm=curCm(),name=draft.name.trim().replace(/\s+/g,' '),key=dk(draft.design,cm,name,draft.font),t=name?textGeom(name,draft.font,key):{},fits=fitsPlate(key),dm=dims(key),mp=t.mp||null;
  const slides=[{t:'De frente',svg:thumb(key,mp)},{t:'Colgada',svg:viewHang(key,mp)},{t:`Tamaño real, ${cm} cm`,svg:viewRuler(key,mp)},{t:'Todos los tamaños',svg:viewSizes(draft.design,name,draft.font)}];
  el.innerHTML=`${carousel(slides)}<p class="stage-name"><b>${draft.design}</b> ${D[draft.design].name} · mide ${cmTxt(dm.w)} × ${cmTxt(dm.h)} cm${t.lines>1?' · nombre en dos líneas':''}</p>${t.error?`<p class="alert" role="alert">${esc(t.error)}</p>`:''}${fits?'':`<p class="alert" role="alert">Esta pieza no cabe en la placa: mide ${cmTxt(dm.w)} × ${cmTxt(dm.h)} cm y el área útil es ${cmTxt(S.cfg.w-2*S.cfg.margin)} × ${cmTxt(S.cfg.h-2*S.cfg.margin)} cm. Elige un tamaño más chico.</p>`}`;
  const tr=$('track');if(tr)tr.scrollLeft=slideIx*tr.clientWidth;
  const add=$('add');if(add)add.disabled=!name||!!t.error||!draft.ok||!fits;
- const pb=$('pricebox');if(pb){const ok=name&&!t.error,q=priced()?quote(draft.design,cm,ok?t.mp:null):null;
+ const pb=$('pricebox');if(pb){const ok=name&&!t.error,q=priced()?quote(draft.design,cm,ok?t.mp:null,name,draft.font):null;
   pb.innerHTML=q?`<span>Precio de esta pieza</span><b>${ok?'':'desde '}${money(q.price)}</b>`:'<span class="muted">Falta configurar el precio en Ajustes.</span>'}
- document.querySelectorAll('.sp').forEach(e=>{const c=+e.dataset.cm,k=dk(draft.design,c);if(!fitsPlate(k)){e.textContent='No cabe';return}
+ document.querySelectorAll('.sp').forEach(e=>{const c=+e.dataset.cm,k=dk(draft.design,c,name,draft.font);if(!fitsPlate(k)){e.textContent='No cabe';return}
   const g=name?textGeom(name,draft.font,k):{};if(name&&g.error){e.textContent='Nombre muy chico';return}
-  const q=priced()?quote(draft.design,c,name?g.mp:null):null;e.textContent=q?(name?'':'desde ')+money(q.price):''})}
+  const q=priced()?quote(draft.design,c,name?g.mp:null,name,draft.font):null;e.textContent=q?(name?'':'desde ')+money(q.price):''})}
 function ready(){const n1=$('next1');if(n1)n1.disabled=!draft.client.trim();
  const pend=draft.name.trim(),base=!draft.client.trim()?'Escribe quién recoge.':!draft.items.length?'Primero agrega al menos una pieza.':pend?'Resuelve el nombre sin agregar.':'';
  const tp=$('topay');if(tp)tp.disabled=!!base;
@@ -327,7 +398,7 @@ function renderNav(){const ready_=S.orders.filter(o=>ostate(o)==='Listo').length
  $('appbar').innerHTML=`<span class="brand">${brand}</span>`;
  $('nav').innerHTML=`<span class="brand">${brand}</span><div class="navmain">${b('pedido','Pedido')}${b('placas','Cortar',n)}${b('cola','Entregar',ready_)}</div><div class="navmore">${b('turnos','Turnos')}${b('ajustes','Ajustes',0,old)}</div>`}
 let lastKey='';
-function render(){const f=document.activeElement,key=f&&f.dataset&&f.dataset.a?`[data-a="${f.dataset.a}"]`+(f.dataset.v!==undefined?`[data-v="${CSS.escape(f.dataset.v)}"]`:''):null,sc=$('cat')?[$('cat').scrollTop,$('cat').scrollLeft]:null;
+function render(){pruneNC();const f=document.activeElement,key=f&&f.dataset&&f.dataset.a?`[data-a="${f.dataset.a}"]`+(f.dataset.v!==undefined?`[data-v="${CSS.escape(f.dataset.v)}"]`:''):null,sc=$('cat')?[$('cat').scrollTop,$('cat').scrollLeft]:null;
  const vk=tab+(tab==='pedido'?'/'+draft.step:''),was=lastKey,enter=vk!==was;lastKey=vk;
  document.body.dataset.tab=tab;renderNav();
  $('view').className=enter?'enter':'';
@@ -353,7 +424,7 @@ const A={
  dropname:()=>{draft.name='';draft.ok=false},
  fs:()=>{try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen()}catch(e){}},
  rm:v=>{draft.items.splice(+v,1);if(!draft.items.length){draft.picked=false;draft.step='diseno'}},
- add:()=>{const name=draft.name.trim().replace(/\s+/g,' '),cm=curCm(),key=dk(draft.design,cm),t=name?textGeom(name,draft.font,key):{error:1};if(!draft.ok||!name||t.error||!fitsPlate(key))return;const q=quote(draft.design,cm,t.mp);draft.items.push({design:draft.design,font:draft.font,name,size:cm,min:q?+q.min.toFixed(3):undefined,price:q&&priced()?q.price:null});draft.name='';draft.ok=false;draft.step='resumen';window.scrollTo(0,0);toast(`${name} agregado al pedido`)},
+ add:()=>{const name=draft.name.trim().replace(/\s+/g,' '),cm=curCm(),key=dk(draft.design,cm,name,draft.font),t=name?textGeom(name,draft.font,key):{error:1};if(!draft.ok||!name||t.error||!fitsPlate(key))return;const q=quote(draft.design,cm,t.mp,name,draft.font);draft.items.push({design:draft.design,font:draft.font,name,size:cm,min:q?+q.min.toFixed(3):undefined,price:q&&priced()?q.price:null});draft.name='';draft.ok=false;draft.step='resumen';window.scrollTo(0,0);toast(`${name} agregado al pedido`)},
  confirm:()=>{const client=draft.client.trim();if(!client||!draft.items.length||draft.name.trim())return;const sig=L=>JSON.stringify(L.map(i=>[i.design,i.name,i.size||0]));
   if(S.orders.some(o=>!o.cancelled&&ostate(o)!=='Entregado'&&o.client.toLowerCase()===client.toLowerCase()&&sig(o.items)===sig(draft.items)))
    ask({title:'¿Pedido repetido?',body:`<p>${esc(client)} ya tiene un pedido igual sin entregar.</p>`,action:'confirmdup',label:'Sí, es uno nuevo'});else createOrder()},

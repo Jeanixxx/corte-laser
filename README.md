@@ -47,3 +47,9 @@ python tests/prueba_app.py
 ## Licencias
 
 Los contornos de letras vienen de Fredoka, Lobster y Pacifico (SIL OFL 1.1). El acomodo del texto usa polygon-clipping (MIT). Las licencias están en `app/licencias/`.
+
+## Diseños nuevos (D25 a D29)
+
+- `tools/nuevos_disenos.py` genera D25 a D28 (Familia y Mamá) a partir de la hoja de esferas: toma el contorno con la argolla, rehace estrellas y copos con paredes y huecos de al menos 2 mm y deja una caja para el nombre. Se ejecuta con `python tools/nuevos_disenos.py hoja.svg app/data.js` y no duplica diseños si se repite.
+- D29 (nombre calado) no está en `data.js`: la app construye el contorno de corte alrededor del nombre del cliente (margen de 3 mm, raya inferior y argolla) y graba el nombre dentro.
+- Las pruebas (`python tests/prueba_app.py`) miden todos los diseños, sus tamaños escalados, los nombres calados y el acomodo de varios pedidos en áreas de trabajo distintas.
