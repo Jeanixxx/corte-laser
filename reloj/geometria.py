@@ -77,6 +77,7 @@ def piezas(ancho=140.0, eje=9.5, hueco_minutero=3.5, hueco_hora=5.5):
 VARIANTES = {
     'fiel': dict(nombre='Fiel a la foto (disco transparente)', mdf=['L0', 'L1', 'L2', 'S', 'L3a', 'pie', 'hm', 'hh', 'tapa'], l3='L3a', acrilico=True),
     'puente': dict(nombre='Solo MDF con puente', mdf=['L0', 'L1', 'L2', 'L3b', 'pie', 'hm', 'hh', 'tapa'], l3='L3b', acrilico=False),
+    'puente3d': dict(nombre='Solo MDF con puente (manecillas impresas en 3D)', mdf=['L0', 'L1', 'L2', 'L3b', 'pie'], l3='L3b', acrilico=False),
     'macizo': dict(nombre='Esfera maciza', mdf=['L0', 'L1', 'L2', 'L3c', 'pie', 'hm', 'hh', 'tapa'], l3='L3c', acrilico=False),
 }
 
