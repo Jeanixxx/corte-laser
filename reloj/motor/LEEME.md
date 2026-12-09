@@ -1,6 +1,6 @@
 # Reloj de aros huecos con motor a pasos (MDF 3 mm + piezas impresas)
 
-Un motor 28BYJ-48 mueve el aro del minutero; los engranes de la base mueven el aro del horario a 1/12. Las manecillas cuelgan de los aros: no hay puente ni eje en el centro. Un ESP32 mini toma la hora por WiFi.
+Un motor 28BYJ-48 mueve el aro del minutero; los engranes de la base mueven el aro del horario a 1/12. El minutero cuelga de su aro y el horario flota: gira libre sobre un eje que sale del centro del minutero y lo arrastra un imán desde el aro del horario. No hay puente ni eje fijo en el centro. Un ESP32 mini toma la hora por WiFi.
 
 - Vista previa animada: `vista_previa_motor.html`
 - Firmware: `firmware/reloj_esp32/reloj_esp32.ino`
@@ -12,10 +12,10 @@ Un motor 28BYJ-48 mueve el aro del minutero; los engranes de la base mueven el a
 - `mdf_hoja_1.svg` a `mdf_hoja_5.svg`: frente, capas, trasera, caja de electrónica, tapa y pie.
 
 **Impresión 3D en PLA, frente hacia abajo**
-`anillo_minutero.stl`, `anillo_horario.stl` (necesita soporte bajo la pala), `engrane_A_B.stl`, `engrane_C_D.stl`, `loco_E.stl`, `acoplador_motor.stl`.
+`anillo_minutero.stl` (con el eje del horario), `anillo_horario.stl` (aro liso), `manecilla_horario.stl`, `tapa_horario.stl`, `engrane_A_B.stl`, `engrane_C_D.stl`, `loco_E.stl`, `acoplador_motor.stl`. No necesitan soportes.
 
 ## Piezas y tornillería
-- 28BYJ-48 de 5 V con ULN2003, ESP32 mini, 2 sensores Hall A3144, 2 imanes de neodimio de 3 × 1 mm.
+- 28BYJ-48 de 5 V con ULN2003, ESP32 mini, 2 sensores Hall A3144, 2 imanes de neodimio de 3 × 1 mm (sensores) y 2 de 4 × 2 mm (arrastre del horario).
 - Tornillos M3: 2 de 14 mm (ejes de A|B y C|D), 1 de 8 mm con tuerca (loco E) y 2 de 10 mm con tuerca (orejas del motor).
 
 ## Antes de la pieza definitiva
@@ -25,11 +25,11 @@ Un motor 28BYJ-48 mueve el aro del minutero; los engranes de la base mueven el a
 
 ## Armado (de atrás hacia adelante)
 1. Pega la trasera (L3) con una capa del aro del horario (S3) encima. Pasa por L3 los tornillos de los ejes de A|B, C|D y E con la cabeza atrás.
-2. En S3 coloca el aro del horario (con su montante hacia arriba), el engrane C|D y el loco E (con su tuerca delante). Engranan: D con E, y E con el aro del horario.
-3. Pega la capa del medio (S2). Coloca el engrane A|B: B queda engranado con C.
-4. Coloca el aro del minutero en su bolsillo y pega la capa del aro del minutero (S1). A engrana con el aro del minutero.
-5. Antes de cerrar, gira el aro del minutero a mano una vuelta: el del horario debe avanzar 1/12 de vuelta, y nada debe trabarse.
-6. Pega el frente (L1) y encima el frente bajo (L0).
+2. En S3 coloca el aro del horario (aro liso; su imán de 4 × 2 mm en el bolsillo de adelante, a las 12), el engrane C|D y el loco E (con su tuerca delante). Engranan: D con E, y E con el aro del horario.
+3. Pega la capa del medio (S2). Coloca el engrane A|B: B queda engranado con C. Deja el horario libre dentro del hueco de esta capa (con su imán de 4 × 2 mm en la punta, de modo que se atraiga con el del aro: pruébalo antes de pegar).
+4. Coloca el aro del minutero en su bolsillo, metiendo su eje por el agujero del cubo del horario, y pega la capa del aro del minutero (S1). A engrana con el aro del minutero.
+5. Antes de cerrar, gira el aro del minutero a mano una vuelta: el horario debe avanzar 1/12 de vuelta y seguir al imán sin quedarse atrás, y nada debe trabarse.
+6. Pega el frente (L1) y encima el frente bajo (L0). Por la ventana de atrás de la trasera presiona la tapa del horario en la punta del eje.
 7. Atrás: monta el motor en la trasera con sus dos tornillos, inserta el acoplador en su eje, pega los sensores en sus ranuras con el lado plano hacia el aro y los imanes en los bolsillos de las bridas (a las 12). Pega las capas de la caja (las dos con salida USB van en medio, a la altura del ESP32), coloca driver y ESP32 y cierra con la tapa. El pie va en las ranuras de la tapa.
 
 ## Electrónica y firmware

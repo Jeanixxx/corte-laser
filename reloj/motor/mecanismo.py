@@ -164,12 +164,17 @@ def mano_minutero():
     return unary_union([barra, circ(4.5), raiz])
 
 
+R_IMAN_HORA = 37.5          # el imán de la punta del horario, a esta distancia del centro
+R_PUNTA = 3.2               # radio de la punta redonda del horario (llega a r = 40,7; el aro empieza en 45)
+R_IMAN_ARO = 47.9           # imán de arrastre en el aro del horario, escondido bajo la banda del aro del minutero
+IMAN_D, IMAN_H = 4.0, 2.0   # imán de neodimio 4 x 2 mm
+EJE_HORARIO = 2.9           # eje de Ø2,9 que sale del centro del minutero; el horario gira sobre él
+
+
 def mano_horario():
-    """Horario: pala de 5,5 mm hasta r=28 y un hilo de 1,6 mm que la sujeta al aro; raíz ensanchada contra el aro."""
-    pala = LineString([(0, 0), (0, 28)]).buffer(2.75, cap_style=1, quad_segs=12)
-    hilo = LineString([(0, 26), (0, R_INT + 1.5)]).buffer(0.8, cap_style=2)
-    raiz = box(-4.5, R_INT - 5, 4.5, R_INT + 1.5)
-    return unary_union([pala, hilo, circ(5.5), raiz])
+    """Horario flotante: cubo central, pala de 4,5 mm y punta redonda. No toca el aro."""
+    pala = LineString([(0, 0), (0, R_IMAN_HORA)]).buffer(2.25, cap_style=2)
+    return unary_union([pala, circ(5.5), circ(R_PUNTA, (0, R_IMAN_HORA))])
 
 
 def iman(malla_aro, z_atras, r=51.5):
@@ -178,20 +183,36 @@ def iman(malla_aro, z_atras, r=51.5):
 
 
 def anillo_minutero():
+    """Aro con minutero. Del punto central sale un eje de Ø2,9 mm (sobre el que gira el horario) con un separador de 1 mm."""
     d, b = aro(0.0)
-    cuerpo = une([d, b, extruye(mano_minutero(), 0.0, 1.6)])
+    separador = cilindro(4.0, 1.6, 2.6)
+    eje = cilindro(EJE_HORARIO / 2, 2.6, 5.8)
+    cuerpo = une([d, b, extruye(mano_minutero(), 0.0, 1.6), separador, eje])
     cuerpo = iman(cuerpo, GROSOR_DIENTES + GROSOR_BRIDA)
-    cuerpo.metadata['nombre'] = 'anillo_minutero'
     return cuerpo
 
 
 def anillo_horario():
-    """z local 0 = plano de la pala (abs 6,1). El aro va 3,0 mm más atrás (abs 9,1) y el montante los une."""
-    d, b = aro(3.0)
-    montante = box(-4.5, R_INT - 5, 4.5, R_MONTANTE)
-    cuerpo = une([d, b, extruye(mano_horario(), 0.0, 1.6), extruye(montante, 0.0, 3.0 + GROSOR_DIENTES + GROSOR_BRIDA)])
-    cuerpo = iman(cuerpo, 3.0 + GROSOR_DIENTES + GROSOR_BRIDA)
+    """Aro liso (sin manecilla). z local 0 = su cara de adelante (abs 9,1). Lleva dos imanes: el de arrastre del horario,
+    en la cara de adelante a las 12, y el del sensor, en la brida de atrás."""
+    d, b = aro(0.0)
+    cuerpo = une([d, b])
+    cuerpo = iman(cuerpo, GROSOR_DIENTES + GROSOR_BRIDA)
+    cuerpo = resta(cuerpo, cilindro(IMAN_D / 2 + 0.1, -0.5, IMAN_H + 0.1, centro=(0, R_IMAN_ARO)))
     return cuerpo
+
+
+def manecilla_horario():
+    """Horario libre. z local 0 = su cara de adelante (abs 6,1). Cubo con agujero de 3,2 mm para el eje del minutero y
+    bolsillo del imán en la punta, abierto hacia atrás (z = 2,9)."""
+    cuerpo = une([extruye(mano_horario(), 0.0, 1.6), extruye(circ(R_PUNTA, (0, R_IMAN_HORA)), 1.6, 2.9)])
+    cuerpo = resta(cuerpo, cilindro(IMAN_D / 2 + 0.1, 2.9 - IMAN_H - 0.1, 3.3, centro=(0, R_IMAN_HORA)))
+    return resta(cuerpo, cilindro(1.6, -1, 3))
+
+
+def tapa_horario():
+    """Tapa que se presiona en la punta del eje del minutero para que el horario no se salga."""
+    return resta(cilindro(3.5, 0.0, 1.0), cilindro(1.4, -1, 2))
 
 
 def hub(radio, z0, z1):
@@ -229,6 +250,8 @@ def acoplador_motor(long_eje=6.0):
 PIEZAS_3D = {
     'anillo_minutero': anillo_minutero,
     'anillo_horario': anillo_horario,
+    'manecilla_horario': manecilla_horario,
+    'tapa_horario': tapa_horario,
     'engrane_A_B': engrane_ab,
     'engrane_C_D': engrane_cd,
     'loco_E': loco_e,
