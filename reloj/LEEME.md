@@ -1,5 +1,7 @@
 # Reloj de aro hueco (MDF 3 mm + manecillas impresas en 3D)
 
+> Esta es la primera versión, con mecanismo de cuarzo. La versión con ESP32 y motor a pasos, que no necesita puente en el centro, está en `motor/LEEME.md`.
+
 Versión: solo MDF con puente, cuerpo de 140 mm de ancho × 198 mm de alto, sin grabado.
 
 ## Archivos (carpeta `salida/`)

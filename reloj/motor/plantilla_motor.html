@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reloj de aros huecos con motor</title>
+<style>
+:root{--bg:#f2f4f9;--ink:#14233f;--mute:#5b6781;--line:#dfe4ee;--navy:#0f1f3a;--accent:#b8460b;--soft:#fdeee4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+header{background:var(--navy);color:#fff;padding:16px 20px}
+header h1{margin:0;font-size:1.25rem}header p{margin:4px 0 0;color:#b7c2d6;font-size:.92rem}
+main{max-width:1180px;margin:0 auto;padding:16px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+button,select,input{font:inherit}
+.tabs button,.seg button{min-height:44px;padding:8px 16px;border:1.5px solid #c3cbdc;border-radius:12px;background:#fff;font-weight:700;cursor:pointer}
+.tabs button[aria-pressed=true],.seg button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);box-shadow:0 0 0 1px var(--accent)}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+.ctrl{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:flex-end;margin-bottom:12px}
+.ctrl label{font-weight:700;font-size:.9rem;display:block;margin-bottom:4px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{min-height:40px;padding:6px 12px;font-size:.9rem}
+input[type=time]{min-height:40px;padding:6px 10px;border:1.5px solid #8a93a6;border-radius:10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+svg.v{width:100%;height:auto;display:block;border-radius:14px;background:#fff;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}td,th{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--mute)}
+.ok{color:#0b6b3a;font-weight:700;margin:4px 0}.aviso{background:#fff2d1;color:#6b4700;padding:10px 14px;border-radius:12px;margin:10px 0}
+.note{color:var(--mute);font-size:.9rem}h2{font-size:1.1rem;margin:0 0 8px}h3{font-size:1rem;margin:14px 0 4px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+code{background:#eef1f7;padding:1px 5px;border-radius:6px;font-size:.88rem}
+</style>
+</head>
+<body>
+<header><h1>Reloj de aros huecos con motor a pasos</h1><p>Un motor 28BYJ-48 mueve el aro del minutero; los engranes de la base mueven el del horario a 1/12. Ilustración a escala, no foto.</p></header>
+<main>
+<div class="tabs" id="tabs"></div>
+<div id="cuerpo"></div>
+</main>
+<script>
+/*DATOS*/
+const $=id=>document.getElementById(id);
+const E={tab:'mecanismo',hora:'10:09',vel:0,capas:{1:true,2:true,3:true},t:10*60+9};
+const COL={1:'#2f6fd0',2:'#2e9a58',3:'#e07a28'};
+let raf=0,ultimo=0;
+const min12=()=>((E.t%720)+720)%720;
+function svgMecanismo(){
+ const D=DATOS;let s=`<svg class="v" id="mec" viewBox="-80 -80 160 218" aria-label="Mecanismo">`;
+ s+=`<path d="${D.silueta}" fill="#f1ebdf" stroke="#9a8460" stroke-width=".5"/><circle r="${D.ventana}" fill="#fff" stroke="#9a8460" stroke-width=".4"/>`;
+ for(const c of [3,2,1]){
+  s+=`<g id="capa${c}" ${E.capas[c]?'':'style="display:none"'}>`;
+  for(const p of D.piezas.filter(p=>p.capa===c)){
+   const d=p.aro?D.aro:D.gear[p.z];
+   s+=`<path id="p-${p.id}" d="${d}" fill="${COL[c]}" fill-opacity="${p.aro?.28:.45}" stroke="${COL[c]}" stroke-width=".35" fill-rule="evenodd" transform="translate(${p.x} ${p.y})"/>`;
+  }
+  s+=`</g>`;
+ }
+ s+=`<g id="mH" ${E.capas[3]?'':'style="display:none"'}><path d="${D.mano_hor}" fill="${COL[3]}" stroke="#8a4a10" stroke-width=".3"/></g>`;
+ s+=`<g id="mM" ${E.capas[1]?'':'style="display:none"'}><path d="${D.mano_min}" fill="${COL[1]}" stroke="#12356f" stroke-width=".3"/></g>`;
+ s+=`<g transform="translate(-74 128)"><path d="M0 0H50" stroke="#14233f" stroke-width="1"/><path d="M0 -2.5V2.5M50 -2.5V2.5" stroke="#14233f" stroke-width=".8"/><text y="-4" font-size="5" font-family="Arial" fill="#14233f">5 cm</text></g></svg>`;
+ return s;
+}
+function actualiza(){
+ const m=E.t,del=m*6,D=DATOS;
+ for(const p of D.piezas){const el=$('p-'+p.id);if(el)el.setAttribute('transform',`translate(${p.x} ${p.y}) rotate(${p.ph+p.w*del})`)}
+ const mh=$('mH'),mm=$('mM');
+ if(mh)mh.setAttribute('transform',`rotate(${del/12})`);if(mm)mm.setAttribute('transform',`rotate(${del})`);
+ const t=min12(),h=Math.floor(t/60),mi=Math.floor(t%60),se=Math.floor((t%1)*60);
+ const lec=$('lectura');if(lec)lec.textContent=`${String(h===0?12:h).padStart(2,'0')}:${String(mi).padStart(2,'0')}:${String(se).padStart(2,'0')}  ·  aro del minutero ${(del%360).toFixed(0)}°  ·  aro del horario ${((del/12)%360).toFixed(0)}°  ·  piñón del motor ${(del/360*104/12).toFixed(1)} vueltas desde las 12`;
+}
+function bucle(ts){
+ if(E.vel>0){if(ultimo)E.t+=(ts-ultimo)/1000*E.vel;}
+ ultimo=ts;actualiza();raf=E.tab==='mecanismo'?requestAnimationFrame(bucle):0;
+}
+function inicia(){cancelAnimationFrame(raf);ultimo=0;raf=requestAnimationFrame(bucle)}
+function setVel(v){E.vel=v;pinta()}
+function setHora(v){const[h,m]=v.split(':').map(Number);E.t=(h%12)*60+m;actualiza()}
+function toggle(c){E.capas[c]=!E.capas[c];pinta()}
+function vMecanismo(){
+ const velos=[[0,'Parado'],[1,'1 s = 1 min'],[10,'1 s = 10 min'],[60,'1 s = 1 hora']];
+ return `<div class="card"><div class="ctrl"><div><label for="hora">Hora</label><input type="time" id="hora" value="${E.hora}" onchange="setHora(this.value)"></div>
+ <div><label>Reproducir</label><div class="seg">${velos.map(([v,l])=>`<button aria-pressed="${E.vel===v}" onclick="setVel(${v})">${l}</button>`).join('')}</div></div>
+ <div><label>Capas</label><div class="seg">${[1,2,3].map(c=>`<button aria-pressed="${E.capas[c]}" onclick="toggle(${c})"><span class="dot" style="background:${COL[c]}"></span>${['','Adelante: minutero','Medio','Atrás: horario'][c]}</button>`).join('')}</div></div></div>
+ <div class="grid2"><div>${svgMecanismo()}<p class="note" id="lectura" style="margin:8px 0 0"></p></div>
+ <div><h2>Cómo funciona</h2>
+ <p><b>Motor → piñón (12 dientes) → aro del minutero (104 dientes).</b> El aro da una vuelta por hora y lleva el minutero pegado por dentro: no hay puente ni eje en el centro, la manecilla cuelga del aro.</p>
+ <p><b>Aro del minutero → A (36) | B (12) → C (48) | D (12) → loco E (24) → aro del horario (104).</b> A y B son una sola pieza; C y D también. El resultado es exactamente 1/12: el aro del horario da una vuelta cada 12 horas.</p>
+ <p class="note">Analogía: es como un reloj de pared con dos ruedas, una dentro de otra, cada una con su manecilla; los engranes quedan escondidos abajo.</p>
+ <table><tr><th>Capa</th><th>Qué hay</th></tr>
+ <tr><td><span class="dot" style="background:${COL[1]}"></span>Adelante</td><td>aro del minutero, engrane A (36) y piñón del motor</td></tr>
+ <tr><td><span class="dot" style="background:${COL[2]}"></span>Medio</td><td>engranes B (12) y C (48) y el recorrido del montante del horario</td></tr>
+ <tr><td><span class="dot" style="background:${COL[3]}"></span>Atrás</td><td>aro del horario, engrane D (12) y loco E (24)</td></tr></table>
+ <div class="aviso">El horario es más corto en la foto original; aquí cuelga del aro con un hilo de 1,6 mm que sale de la pala. El horario queda unos 3 mm detrás del minutero.</div></div></div></div>`;
+}
+function vPiezas(){return `<div class="card"><h2>Piezas impresas en 3D (PLA)</h2><p class="note">Se imprimen con el frente hacia abajo. Todo en módulo 1 y ángulo de presión de 20°, con 0,3 mm de holgura entre dientes. Capa de 0,12 a 0,16 mm.</p>
+ <table><tr><th>Archivo</th><th>Qué es</th><th>Cant.</th><th>Notas</th></tr>
+ <tr><td><code>anillo_minutero.stl</code></td><td>Aro de 104 dientes con minutero, 107 × 107 × 2,8 mm</td><td>1</td><td>Imán de 3 × 1 mm pegado en el bolsillo de la brida, a las 12</td></tr>
+ <tr><td><code>anillo_horario.stl</code></td><td>Aro de 104 dientes con horario y montante, 107 × 107 × 5,8 mm</td><td>1</td><td>Necesita soporte bajo la pala; imán igual que el otro</td></tr>
+ <tr><td><code>engrane_A_B.stl</code></td><td>A (36) y B (12) con cubo de 8,8 mm</td><td>1</td><td>Agujero de 3,4 mm para eje M3</td></tr>
+ <tr><td><code>engrane_C_D.stl</code></td><td>C (48) y D (12) con cubo de 8,8 mm</td><td>1</td><td>Agujero de 3,4 mm para eje M3</td></tr>
+ <tr><td><code>loco_E.stl</code></td><td>Engrane loco de 24 dientes</td><td>1</td><td>Gira sobre un tornillo M3 corto con una tuerca delante</td></tr>
+ <tr><td><code>acoplador_motor.stl</code></td><td>Piñón de 12 dientes con cuerpo de Ø7 y bolsillo en D para el eje del motor</td><td>1</td><td>El eje del 28BYJ-48 entra 6 mm; prueba el ajuste antes de pegar</td></tr></table>
+ <h3>Tornillería y piezas</h3><ul><li>Dos tornillos M3 × 14 (ejes de A|B y de C|D): cabeza atrás, punta en el agujero de la placa frontal.</li><li>Un tornillo M3 × 8 con tuerca (eje del loco E) y dos M3 × 10 con tuerca (orejas del motor).</li><li>Motor 28BYJ-48 de 5 V con tarjeta ULN2003, ESP32 mini, dos sensores Hall A3144, dos imanes de neodimio de 3 × 1 mm, cable USB.</li></ul></div>
+ <div class="card"><h2>Capas de MDF de 3 mm</h2><table><tr><th>Pieza</th><th>Cant.</th><th>Función</th></tr>
+ <tr><td>Frente bajo (L0)</td><td>1</td><td>Relieve al frente; esconde los agujeros de los ejes</td></tr><tr><td>Frente con ventana (L1)</td><td>1</td><td>Ventana de Ø100 mm: se ve el aro del horario, de 5 mm</td></tr>
+ <tr><td>Capas del aro del minutero, del medio y del aro del horario (S1, S2, S3)</td><td>3</td><td>Bolsillos para aros y engranes</td></tr>
+ <tr><td>Trasera (L3)</td><td>1</td><td>Ventana de Ø93, ejes, base del motor y ranura del sensor del horario</td></tr>
+ <tr><td>Capas de caja</td><td>5 + 2 con salida USB</td><td>Caja para motor, driver y ESP32</td></tr><tr><td>Tapa trasera y pie</td><td>1 + 1</td><td>Cierre de la caja y soporte</td></tr></table>
+ <p class="note">Total: 4 hojas de 30 × 30 cm con las piezas y una más con las piezas de prueba (ejes, ranura). Fondo del reloj sin pie: 15 mm de cuerpo + 24 mm de caja.</p></div>`}
+function vElectronica(){return `<div class="card"><h2>Conexiones</h2><table><tr><th>De</th><th>A</th></tr>
+ <tr><td>ULN2003 IN1, IN2, IN3, IN4</td><td>ESP32-C3 mini: GPIO 0, 1, 3, 4 (ESP32 clásico: 16, 17, 18, 19)</td></tr>
+ <tr><td>Sensor Hall del minutero (A3144, salida)</td><td>GPIO 5 (clásico: 25), con la resistencia interna; alimentación 3,3 V y GND</td></tr>
+ <tr><td>Sensor Hall del horario</td><td>GPIO 6 (clásico: 26)</td></tr><tr><td>Botón opcional "buscar el cero"</td><td>GPIO 7 (clásico: 27) a GND</td></tr>
+ <tr><td>ULN2003 + y -</td><td>5 V y GND del ESP32; el motor consume unos 240 mA</td></tr></table>
+ <p class="note">Los pines se cambian al inicio de <code>firmware/reloj_esp32/reloj_esp32.ino</code>. Pon tu red WiFi y revisa el sentido del motor (<code>SENTIDO_MOTOR</code>).</p>
+ <h3>Cuántos pasos</h3><p>El 28BYJ-48 real tiene una reducción de 63,68395:1, que da 4075,77 medios pasos por vuelta del eje (no 4096). Con el piñón de 12 y el aro de 104, el aro del minutero da una vuelta con <b>35 323 medios pasos</b>: unos 9,8 pasos por segundo.</p></div>`}
+function vVerif(){const v=DATOS.verificacion;return `<div class="card"><h2>Lo que verifiqué</h2>
+ <p class="ok">✓ La relación horario / minutero sale exactamente 1/12 con las fracciones de dientes y ambos giran en el mismo sentido.</p>
+ <p class="ok">✓ Simulé el tren girando: choque entre dientes ${v.choque} mm² y holgura mínima de ${v.holgura} mm entre engranes que engranan.</p>
+ <p class="ok">✓ Las piezas de cada capa no se estorban entre sí, y el montante del horario nunca cruza un engrane de la capa del medio.</p>
+ <p class="ok">✓ Las piezas de MDF cumplen paredes, huecos y puentes de 2,3 mm o más, cada una es de un solo polígono, y las hojas se releyeron con 5 mm de margen y 4 mm entre piezas.</p>
+ <p class="ok">✓ Los STL son sólidos cerrados y el firmware compila (revisión de sintaxis).</p>
+ <h3>Lo que no pude verificar sin la pieza en la mano</h3><ul><li>El ajuste real de los dientes impresos: la impresora puede cerrar o abrir 0,1 a 0,2 mm. Imprime primero el piñón y el engrane A|B y gíralos a mano.</li><li>Si el motor vence la fricción de los dos aros; la brida lisa del aro rueda dentro del bolsillo de MDF (hay 0,5 mm de holgura).</li><li>Que el sensor Hall A3144 detecte un imán de 3 × 1 mm a unos 2 mm; si no dispara, usa un imán más grande o un sensor analógico.</li><li>El ancho de quemado y los ajustes de las ranuras de MDF: corta primero la hoja de pruebas.</li></ul></div>`}
+const VISTAS={mecanismo:['Mecanismo',vMecanismo],piezas:['Piezas y lista',vPiezas],electronica:['Electrónica',vElectronica],verif:['Verificación',vVerif]};
+function pinta(){$('tabs').innerHTML=Object.entries(VISTAS).map(([k,[l]])=>`<button aria-pressed="${E.tab===k}" onclick="E.tab='${k}';pinta()">${l}</button>`).join('');$('cuerpo').innerHTML=VISTAS[E.tab][1]();if(E.tab==='mecanismo'){actualiza();inicia()}}
+pinta();
+</script>
+</body>
+</html>
