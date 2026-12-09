@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reloj de aro hueco: vista previa</title>
+<style>
+:root{--bg:#f2f4f9;--ink:#14233f;--mute:#5b6781;--line:#dfe4ee;--navy:#0f1f3a;--accent:#b8460b;--soft:#fdeee4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+header{background:var(--navy);color:#fff;padding:16px 20px}
+header h1{margin:0;font-size:1.25rem}header p{margin:4px 0 0;color:#b7c2d6;font-size:.92rem}
+main{max-width:1180px;margin:0 auto;padding:16px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button,.seg button{font:inherit;min-height:44px;padding:8px 16px;border:1.5px solid #c3cbdc;border-radius:12px;background:#fff;font-weight:700;cursor:pointer}
+.tabs button[aria-pressed=true],.seg button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);box-shadow:0 0 0 1px var(--accent)}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+.ctrl{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-end;margin-bottom:12px}
+.ctrl label{font-weight:700;font-size:.9rem;display:block;margin-bottom:4px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{min-height:40px;padding:6px 12px;font-size:.9rem}
+input[type=time]{font:inherit;min-height:40px;padding:6px 10px;border:1.5px solid #8a93a6;border-radius:10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+svg.v{width:100%;height:auto;display:block;border-radius:14px;background:#d9c5a6}
+svg.hoja{width:100%;max-width:640px;height:auto;display:block;background:#fff;border:1px solid #bcc6c0}
+table{border-collapse:collapse;width:100%;font-size:.92rem}td,th{padding:6px 8px;border-top:1px solid var(--line);text-align:left}th{color:var(--mute)}
+.ok{color:#0b6b3a;font-weight:700}.aviso{background:#fff2d1;color:#6b4700;padding:10px 14px;border-radius:12px;margin:10px 0}
+.note{color:var(--mute);font-size:.9rem}
+h2{font-size:1.1rem;margin:0 0 8px}h3{font-size:1rem;margin:14px 0 4px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{border:1px solid var(--line);border-radius:999px;padding:3px 12px;background:#f6f8fc;font-size:.85rem}
+a{color:#174a80}
+</style>
+</head>
+<body>
+<header><h1>Reloj de aro hueco para MDF de 3 mm</h1><p>Vista previa a escala. Son ilustraciones, no fotos: la forma de corte es la misma que se usará en el SVG.</p></header>
+<main>
+<div class="tabs" role="tablist" id="tabs"></div>
+<div id="cuerpo"></div>
+</main>
+<script>
+/*DATOS*/
+const E={tab:'armado',ancho:'140',v:'fiel',tema:'madera',hora:'10:09',lineas:false,hoja:0};
+const TEMAS={
+ madera:{n:'Un solo color (MDF)',l0:'#d6b078',l1:'#cba368',l2:'#b78b4d',l3:'#a47a42',dial:'#e3cfa8',hm:'#dfbe85',hh:'#dfbe85',tapa:'#e6c78f',fondo:'#d9c5a6'},
+ negro:{n:'Como la foto: negro',l0:'#1c1c1e',l1:'#1c1c1e',l2:'#f0f0f0',l3:'#2a2a2c',dial:'#ececec',hm:'#f0f0f0',hh:'#1c1c1e',tapa:'#f0f0f0',fondo:'#c9a982'},
+ azul:{n:'Como la foto: azul',l0:'#93aee0',l1:'#93aee0',l2:'#f3f3f3',l3:'#7f9ad0',dial:'#f3f3f3',hm:'#f3f3f3',hh:'#93aee0',tapa:'#f3f3f3',fondo:'#c9a982'}};
+const NOMBRES={L0:'Frente bajo (relieve, opcional)',L1:'Frente con ventana',L2:'Aro recesado',S:'Separador del disco',L3a:'Trasera con ventana',L3b:'Trasera con puente',L3c:'Trasera maciza',pie:'Pie trasero',hm:'Minutero',hh:'Horario',tapa:'Tapa del eje (opcional)',disco:'Disco transparente (acrílico)'};
+const $=id=>document.getElementById(id);
+const dd=()=>DATOS[E.ancho],vv=()=>dd().variantes[E.v],T=()=>TEMAS[E.tema];
+function seg(nombre,opciones,actual,accion){return `<div><label>${nombre}</label><div class="seg">${opciones.map(([k,l])=>`<button aria-pressed="${actual===k}" onclick="${accion}('${k}')">${l}</button>`).join('')}</div></div>`}
+function set(k,v){E[k]=v;if(k==='ancho'||k==='v')E.hoja=0;pinta()}
+function paso(){return `<div class="ctrl">${seg('Tamaño del cuerpo',Object.keys(DATOS).map(a=>[a,a+' mm']),E.ancho,"set.bind(null,'ancho')")}${seg('Versión',Object.entries(DATOS[E.ancho].variantes).map(([k,x])=>[k,x.nombre]),E.v,"set.bind(null,'v')")}</div>`}
+function tiempo(){const[h,m]=E.hora.split(':').map(Number);return{ah:((h%12)+m/60)*30,am:m*6}}
+function sombra(){return `<defs><filter id="sh" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx=".7" dy="1.3" stdDeviation="1.2" flood-opacity=".38"/></filter></defs>`}
+function p(id,fill,extra=''){const d=dd().piezas[id].d;return E.lineas?`<path d="${d}" fill="none" stroke="#d00" stroke-width=".35" fill-rule="evenodd"/>`:`<path d="${d}" fill="${fill}" fill-rule="evenodd" ${extra}/>`}
+function armado(){const D=dd(),M=D.meta,t=T(),V=vv(),a=tiempo(),R=M.Rb+14,x0=-R,y0=-M.Rb-14,w=2*R,h=M.yb+M.Rb+28+14;
+ let s=`<svg class="v" viewBox="${x0} ${y0} ${w} ${h}" style="background:${E.lineas?'#fff':t.fondo}" aria-label="Vista armada del reloj">${sombra()}`;
+ if(E.lineas){for(let x=Math.ceil(x0/10)*10;x<x0+w;x+=10)s+=`<path d="M${x} ${y0}V${y0+h}" stroke="#e3e7ee" stroke-width=".2"/>`;for(let y=Math.ceil(y0/10)*10;y<y0+h;y+=10)s+=`<path d="M${x0} ${y}H${x0+w}" stroke="#e3e7ee" stroke-width=".2"/>`}
+ const g=(c,inner)=>E.lineas?inner:`<g filter="url(#sh)">${inner}</g>`;
+ if(V.l3==='L3c')s+=p('L3c',t.dial);else s+=g('',p(V.l3,t.l3));
+ if(V.acrilico&&!E.lineas)s+=`<circle r="${M.R3}" fill="#fff" fill-opacity=".14" stroke="#fff" stroke-opacity=".5" stroke-width=".4"/>`;
+ if(V.acrilico&&E.lineas)s+=p('disco','none');
+ if(V.acrilico)s+=g('',p('S',t.l3));
+ s+=g('',p('L2',t.l2));s+=g('',p('L1',t.l1));s+=g('',p('L0',t.l0));
+ s+=`<g transform="rotate(${a.ah})" filter="${E.lineas?'none':'url(#sh)'}">${p('hh',t.hh)}</g><g transform="rotate(${a.am})" filter="${E.lineas?'none':'url(#sh)'}">${p('hm',t.hm)}</g>${p('tapa',t.tapa)}`;
+ s+=`<g transform="translate(${x0+8} ${y0+h-10})"><path d="M0 0H50" stroke="#14233f" stroke-width="1.2"/><path d="M0 -3V3M50 -3V3" stroke="#14233f" stroke-width="1"/><text y="-4" x="0" font-size="6" font-family="Arial" fill="#14233f">5 cm</text></g></svg>`;
+ return s}
+function lateral(){const D=dd(),M=D.meta,V=vv(),t=T(),n=V.acrilico?5:4;const caps=[['L0',t.l0],['L1',t.l1],['L2',t.l2]];if(V.acrilico)caps.push(['S',t.l3]);caps.push([V.l3,t.l3]);
+ const zf=n*3,W=zf+M.prof+22,y0=-M.Rb-8,H=M.yb+M.Rb+8+22;let s=`<svg class="v" viewBox="-8 ${y0} ${W} ${H}" style="background:${E.lineas?'#fff':t.fondo}" aria-label="Vista lateral">${sombra()}`;
+ s+=`<g filter="${E.lineas?'none':'url(#sh)'}"><path transform="translate(${zf} 0)" d="${D.piezas.pie.d}" fill="${E.lineas?'none':t.l3}" stroke="${E.lineas?'#d00':'#6e5124'}" stroke-width=".35"/></g>`;
+ caps.forEach(([id,c],i)=>{const ytop=id==='L0'?0.643*M.Rb:-M.Rb;s+=`<rect x="${i*3}" y="${ytop}" width="3" height="${M.yb-ytop}" fill="${E.lineas?'none':c}" stroke="${E.lineas?'#d00':'#6e5124'}" stroke-width=".3"/>`});
+ s+=`<g transform="translate(0 ${y0+H-10})"><path d="M0 0H50" stroke="#14233f" stroke-width="1.2"/><path d="M0 -3V3M50 -3V3" stroke="#14233f" stroke-width="1"/><text y="-4" font-size="6" font-family="Arial" fill="#14233f">5 cm</text></g></svg>`;return s}
+function medidas(){const D=dd(),M=D.meta,V=vv();return `<table><tr><th>Medida total</th><td><b>${M.ancho} mm de ancho × ${M.alto.toFixed(0)} mm de alto × ${V.fondo.toFixed(0)} mm de fondo</b> (con el pie)</td></tr>
+ <tr><th>Cuerpo (sin pie)</th><td>${M.ancho} × ${M.alto.toFixed(0)} mm, ${V.acrilico?5:4} capas de 3 mm = ${(V.acrilico?5:4)*3} mm</td></tr>
+ <tr><th>Ventana del frente</th><td>Ø ${(M.R1*2).toFixed(0)} mm; aro recesado visible de ${(M.R1-M.R2).toFixed(0)} mm; abertura libre Ø ${(M.R2*2).toFixed(0)} mm</td></tr>
+ <tr><th>MDF 3 mm</th><td>${V.hojas.length} hoja${V.hojas.length>1?'s':''} de 30 × 30 cm${V.acrilico?' + acrílico transparente de 3 mm (Ø '+(M.R3*2).toFixed(0)+' mm)':''}</td></tr></table>`}
+function vArmado(){return `<div class="card">${paso()}<div class="ctrl">${seg('Color',Object.entries(TEMAS).map(([k,x])=>[k,x.n]),E.tema,"set.bind(null,'tema')")}<div><label for="hora">Hora</label><input type="time" id="hora" value="${E.hora}" onchange="set('hora',this.value||'10:09')"></div>${seg('Dibujo',[['0','Relleno'],['1','Solo líneas de corte']],E.lineas?'1':'0',"(k=>set('lineas',k==='1'))")}</div>
+ <div class="grid2"><div>${armado()}<p class="note" style="margin:10px 0 4px">Vista lateral: capas de 3 mm y el pie trasero que lo mantiene de pie.</p><div style="max-width:360px">${lateral()}</div></div><div>${medidas()}<div class="aviso">Las manecillas y el disco no pueden flotar en un solo MDF: ${vv().acrilico?'aquí van sobre un disco de acrílico transparente que casi no se ve.':vv().l3==='L3b'?'aquí van sobre un puente delgado de 6 mm que sale del aro a las 6.':'aquí van frente a una esfera maciza al fondo.'}</div></div></div></div>`}
+function vCapas(){const D=dd(),M=D.meta,V=vv(),t=T(),ids=V.mdf.filter(i=>!['hm','hh','tapa','pie'].includes(i));const col={L0:t.l0,L1:t.l1,L2:t.l2,S:t.l3,L3a:t.l3,L3b:t.l3,L3c:t.l3};
+ const celdas=ids.map((i,k)=>{const b=D.piezas[i].b,w=b[2]-b[0],h=b[3]-b[1];return `<div style="text-align:center"><svg class="v" viewBox="${b[0]-6} ${b[1]-6} ${w+12} ${h+12}" style="background:#fff">${E.lineas?`<path d="${D.piezas[i].d}" fill="none" stroke="#d00" stroke-width=".4" fill-rule="evenodd"/>`:`<path d="${D.piezas[i].d}" fill="${col[i]}" stroke="#7a5a2a" stroke-width=".4" fill-rule="evenodd"/>`}</svg><div class="note"><b>${k+1}.</b> ${NOMBRES[i]}</div></div>`}).join('');
+ return `<div class="card">${paso()}<div class="ctrl">${seg('Dibujo',[['0','Relleno'],['1','Solo líneas de corte']],E.lineas?'1':'0',"(k=>set('lineas',k==='1'))")}</div>
+ <p class="note">Orden de pegado, de adelante hacia atrás. Cada capa mide 3 mm. El pie se pega por detrás con dos lengüetas que entran en las ranuras de la trasera.</p>
+ <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px">${celdas}</div></div>`}
+function vHojas(){const V=vv(),H=V.hojas[E.hoja]||V.hojas[0],D=dd();let s=`<svg class="hoja" viewBox="0 0 300 300" aria-label="Hoja de corte">`;
+ for(let x=0;x<=300;x+=10)s+=`<path d="M${x} 0V300" stroke="${x%50?'#e6eaf0':'#c9d1de'}" stroke-width="${x%50?.2:.4}"/>`;for(let y=0;y<=300;y+=10)s+=`<path d="M0 ${y}H300" stroke="${y%50?'#e6eaf0':'#c9d1de'}" stroke-width="${y%50?.2:.4}"/>`;
+ s+=`<rect x="5" y="5" width="290" height="290" fill="none" stroke="#9db0d0" stroke-dasharray="3 2" stroke-width=".4"/>`;
+ for(const q of H)s+=`<path d="${q.d}" fill="${E.lineas?'none':'rgba(214,176,120,.55)'}" stroke="#ff0000" stroke-width=".35" fill-rule="evenodd"/>`;
+ s+=`</svg>`;const bar=`<div style="margin-top:8px"><div style="width:${50*640/300*0+100}px;max-width:100%;height:10px;border:2px solid #14233f;border-top:0"></div><div class="note">Barra de calibración: 5 cm si la hoja se ve de 600 px de ancho.</div></div>`;
+ const lista=H.map(q=>`<tr><td>${NOMBRES[q.id]}</td><td>${q.giro?'girada 90°':'normal'}</td></tr>`).join('');
+ return `<div class="card">${paso()}<div class="ctrl">${V.hojas.length>1?seg('Hoja',V.hojas.map((_,i)=>[String(i),'Hoja '+(i+1)]),String(E.hoja),"(k=>set('hoja',+k))"):''}${seg('Dibujo',[['0','Relleno'],['1','Solo líneas de corte']],E.lineas?'1':'0',"(k=>set('lineas',k==='1'))")}</div>
+ <div class="grid2"><div style="width:600px;max-width:100%">${s}${bar}</div><div><p>Hoja ${E.hoja+1} de ${V.hojas.length}: ocupa el ${V.usos[E.hoja]} % del área de 30 × 30 cm. Cuadrícula de 10 mm; línea punteada = margen de 5 mm. Todas las piezas están a 4 mm o más entre sí.</p><table><tr><th>Pieza</th><th>Giro</th></tr>${lista}</table></div></div></div>`}
+function vNotas(){return `<div class="card"><h2>Lo que verifiqué en el diseño</h2>
+ <p class="ok">✓ Cada pieza es un solo polígono, también tras erosionarla 1 mm.</p><p class="ok">✓ Paredes, huecos y puentes de 2,3 mm o más; la medida mínima de las manecillas es de 3,5 mm.</p><p class="ok">✓ Piezas a 4 mm o más entre sí y a 5 mm del borde de la hoja, en los tres tamaños.</p>
+ <h3>Lo que hay que confirmar con tu mecanismo</h3><ul><li>Diámetro del eje roscado y su orificio (suele ser ≈ 9 a 12 mm; aquí uso 9,5 mm).</li><li>Orificios de las manecillas: minutero 3,5 mm y horario 5,5 mm son valores de un mecanismo de ajuste a presión; cámbialos por los de tu mecanismo, o usa sus manecillas como plantilla.</li><li>Largo del eje: con una esfera de 3 mm de grosor, un eje corto de 12 mm basta; con varias capas hay que ver cuánta rosca queda para la tuerca.</li><li>Manecillas de MDF de 3 mm pesan y pueden rozarse entre sí; si el mecanismo es débil, usa acrílico de 1,5 a 2 mm.</li></ul>
+ <h3>Cómo se logra el efecto de la foto</h3><p class="note">Las manecillas parecen flotar dentro del aro. Hay dos técnicas conocidas: un disco transparente detrás de las manecillas que las sostiene (el mecanismo queda detrás), o los relojes llamados "de misterio", donde las manecillas van en discos transparentes con dientes que mueve un piñón oculto en la base. La primera es la que se puede hacer con tu láser.</p>
+ <h3>Fuentes consultadas</h3><ul class="note"><li><a href="https://www.yankodesign.com/2026/11/09/hollow-clock-v-trades-a-solid-dial-for-a-ring-of-hidden-gears/">Hollow Clock V, Yanko Design</a>: aro delgado con manecillas que parecen flotar (solo vi el resumen de la búsqueda).</li><li><a href="https://www.atomm.com/creativetools/community/clock-generator">Generador de relojes de Atomm</a>: aro interior y orificio central de 3 a 20 mm, exporta SVG o DXF.</li><li><a href="https://projects.xtool.com/project/2357-small-desk-clock">Reloj de escritorio pequeño, xTool</a>: media hoja de contrachapado de 3 mm.</li><li><a href="https://skyjems.ca/pages/encyclopedia-cartier-mystery-clock">Reloj de misterio de Cartier</a>: discos transparentes y piñón oculto.</li><li><a href="https://blog.esslinger.com/how-to-determine-a-quartz-clock-movements-shaft-size/">Guía de ejes de Esslinger</a> y <a href="https://clockshop.com.au/customisable-sweep-quartz-clock-movement-kit">Clock Shop Australia</a>: medidas de eje y orificios de manecillas (de los resúmenes de búsqueda).</li></ul>
+ <p class="note">No pude abrir esas páginas completas desde esta sesión y no identifiqué la marca del reloj de la foto (la marca de agua con un corredor y "SK" no apareció en la búsqueda).</p></div>`}
+const VISTAS={armado:['Armado',vArmado],capas:['Capas',vCapas],hojas:['Hojas de corte',vHojas],notas:['Medidas y notas',vNotas]};
+function pinta(){$('tabs').innerHTML=Object.entries(VISTAS).map(([k,[l]])=>`<button role="tab" aria-pressed="${E.tab===k}" onclick="E.tab='${k}';pinta()">${l}</button>`).join('');$('cuerpo').innerHTML=VISTAS[E.tab][1]()}
+pinta();
+</script>
+</body>
+</html>
